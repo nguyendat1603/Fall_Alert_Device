@@ -160,3 +160,4 @@ $$\text{IsRealFall} = \left( P_{\text{TinyML}}(\text{fall}) \ge 0.75 \right) \la
    .\gradlew.bat installDebug
    ```
 3. Mở ứng dụng **FallGuard C3** trên điện thoại để theo dõi thông số và bấm thử nghiệm các kịch bản trên thanh Simulator.
+///
