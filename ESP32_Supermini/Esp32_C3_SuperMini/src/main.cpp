@@ -6,7 +6,7 @@
 #include "heartRate.h"
 
 // 1. Khai báo thư viện Edge Impulse đã export cho ESP32-C3
-#include <Wearable-Fall-Detection-ESP32_C3_SUPERMINI_inferencing.h>
+#include <ESP32_super_mini_inferencing.h>
 
 // ==========================================
 // CẤU HÌNH CHÂN CHO ESP32-C3 SUPERMINI
