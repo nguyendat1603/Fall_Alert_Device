@@ -201,6 +201,40 @@ void setup() {
     Serial.println("========================================================\n");
 }
 
+// USB CDC protocol. Report the active settings with each inference window.
+static int aiPercent = 75;
+static float impactLimit = 16.0f;
+static bool buzzerEnabled = true;
+static bool testRequested = false;
+
+static void readCommands() {
+    static char command[48];
+    static size_t length = 0;
+    while (Serial.available()) {
+        int next = Serial.read();
+        if (next < 0) break;
+        if (next == '\r') continue;
+        if (next != '\n') {
+            if (length < sizeof(command)) command[length++] = (char)next;
+            continue;
+        }
+        if (length < sizeof(command)) {
+            command[length] = 0;
+            int value;
+            char extra;
+            if (strcmp(command, "FG TEST") == 0) testRequested = true;
+            else if (strcmp(command, "FG BUZZER 0") == 0) buzzerEnabled = false;
+            else if (strcmp(command, "FG BUZZER 1") == 0) buzzerEnabled = true;
+            else if (sscanf(command, "FG AI %d %c", &value, &extra) == 1 && value >= 50 && value <= 100)
+                aiPercent = value;
+            else if (sscanf(command, "FG SMV %d %c", &value, &extra) == 1 && value >= 120 && value <= 220)
+                impactLimit = value / 10.0f;
+        }
+        length = 0;
+    }
+}
+
+
 void loop() {
     float max_smv = 0.0; // Lưu đỉnh gia tốc va chạm lớn nhất (Signal Magnitude Vector) trong 2 giây
 
@@ -269,7 +303,18 @@ void loop() {
     }
 
     // 5. THUẬT TOÁN KẾT HỢP (AI + XUNG LỰC VA CHẠM > 16.0 m/s^2)
-    bool is_real_fall = (fall_score >= 0.75) && (max_smv > 16.0);
+    readCommands();
+    bool is_real_fall = (fall_score >= aiPercent / 100.0f) && (max_smv > impactLimit);
+    bool worn = max30102_ready && fingerDetected;
+    Serial.printf("FG1,%.3f,%.3f,%d,%d,%d,%d,%.1f,%d,%d,%d\n",
+                  fall_score * 100.0f, max_smv, worn ? beatAvg : 0, worn ? spo2Value : 0,
+                  is_real_fall, aiPercent, impactLimit, buzzerEnabled, worn, testRequested);
+    if (testRequested) {
+        testRequested = false;
+        buzzerOn();
+        delay(150);
+        buzzerOff();
+    }
 
     // 6. Hiển thị đồng thời Trạng thái Té Ngã + Nhịp Tim + SpO2 lên Serial Monitor
     if (!max30102_ready) {
@@ -296,7 +341,7 @@ void loop() {
         }
         Serial.println("***************************************************\n");
         
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; buzzerEnabled && i < 3; i++) {
             buzzerOn();
             delay(150);
             buzzerOff();

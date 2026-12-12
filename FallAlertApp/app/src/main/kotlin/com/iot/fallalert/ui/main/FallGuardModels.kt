@@ -36,6 +36,7 @@ enum class WaveformMode {
 }
 
 enum class IncidentCategory {
+  FALL,
   SOS_SENT,
   CANCELLED,
   FILTERED,
@@ -108,8 +109,17 @@ data class FallGuardUiState(
   val historyEvents: List<FallIncidentEvent> = initialHistoryEvents(),
 
   // Settings & Hardware Calibration
+  val demo: Boolean = false,
+  val waiting: Boolean = false,
+  val liveAlert: Boolean = false,
+  val worn: Boolean = false,
+  val updated: String = "",
+  val connected: Boolean = false,
+  val buzzerEnabled: Boolean = true,
+  val heartAlerts: Boolean = true,
+  val aiThreshold: Int = 75,
   val smvThreshold: Float = 16.0f,
-  val selectedCountdownOption: Int = 15,
+  val selectedCountdownOption: Int = 5,
   val isDualLayerEnabled: Boolean = true,
   val emergencyContactName: String = "Anh Hùng (Con trai)",
   val emergencyPhone: String = "0912.345.678",

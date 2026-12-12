@@ -1,43 +1,22 @@
 package com.iot.fallalert.ui.main
 
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import org.junit.Before
-import org.junit.Rule
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** UI tests for [com.iot.fallalert.ui.main.MainScreen]. */
 class MainScreenTest {
-
-  @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
-
-  @Before
-  fun setup() {
-    composeTestRule.setContent {
-      FallGuardGlacierContent(
-        state = FallGuardUiState(),
-        onSelectTab = {},
-        onSimulateScenario = {},
-        onCancelFallAlarm = {},
-        onCallEmergencySos = {},
-        onSwitchWaveform = {},
-        onSelectHistoryFilter = {},
-        onResetHistoryFilter = {},
-        onSmvThresholdChange = {},
-        onSelectCountdownOption = {},
-        onToggleDualLayer = {},
-        onToggleAutoCall115 = {},
-        onToggleAttachGps = {},
-        onTriggerBuzzerTest = {},
-        onSaveConfig = {},
-        onShowToast = {}
-      )
-    }
-  }
-
   @Test
-  fun appTitle_exists() {
-    composeTestRule.onNodeWithText("FallGuard").assertExists()
+  fun exportedPagesIncludeLocalStylesAndTabLinks() {
+    val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+    val screens = mapOf("home" to "An toàn", "history" to "Lịch sử sự kiện", "settings" to "Thử còi")
+    for ((tab, title) in screens) {
+      val page = assets.stitchPage(tab)
+      assertTrue(page.contains(title))
+      assertTrue(page.contains("stitch.css"))
+      assertFalse(page.contains("cdn.tailwindcss.com"))
+      for (target in screens.keys) assertTrue(page.contains("https://fallalert.invalid/$target"))
+    }
+    assets.open("stitch.css").use { assertTrue(it.read() >= 0) }
   }
 }

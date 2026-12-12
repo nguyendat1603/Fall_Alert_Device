@@ -7,6 +7,7 @@ plugins {
 android {
   namespace = "com.iot.fallalert"
   compileSdk = 37
+  sourceSets["main"].assets.srcDir("../../design/stitch_mobile_app_ui_design/stitch_mobile_app_ui_design")
   defaultConfig {
     applicationId = "com.example.fallalertapp"
     minSdk = 24

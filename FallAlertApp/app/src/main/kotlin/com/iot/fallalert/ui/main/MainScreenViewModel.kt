@@ -2,12 +2,14 @@ package com.iot.fallalert.ui.main
 
 import android.media.AudioManager
 import android.media.ToneGenerator
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import com.iot.fallalert.data.WristUsb
 import androidx.lifecycle.viewModelScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,13 +19,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class MainScreenViewModel : ViewModel() {
+class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
   private val _uiState = MutableStateFlow(FallGuardUiState())
   val uiState: StateFlow<FallGuardUiState> = _uiState.asStateFlow()
 
   private var countdownJob: Job? = null
+  private var pendingFall: FallIncidentEvent? = null
   private var toastJob: Job? = null
-  private var waveStep = 0
 
   private data class FallPreset(
     val title: String,
@@ -84,39 +86,190 @@ class MainScreenViewModel : ViewModel() {
       )
     )
 
+  private val usb = WristUsb(application, viewModelScope)
+  private val prefs = application.getSharedPreferences("wrist", Context.MODE_PRIVATE)
+  private var liveHistory = emptyList<FallIncidentEvent>()
+  private var previousMode: ScenarioMode? = null
+
   init {
-    startClockAndWaveformLoop()
-    startCountdownTimer()
+    _uiState.update {
+      it.copy(
+        connected = false, scenarioMode = ScenarioMode.SAFE, historyEvents = emptyList(),
+        isBuzzerAlerting = false, emergencyContactName = prefs.getString("name", "") ?: "",
+        emergencyPhone = prefs.getString("phone", "") ?: "",
+        selectedCountdownOption = prefs.getInt("delay", 5), heartAlerts = prefs.getBoolean("heart", true)
+      )
+    }
+    startClock()
   }
 
-  private fun startClockAndWaveformLoop() {
-    viewModelScope.launch {
-      val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-      while (true) {
-        waveStep++
-        val state = _uiState.value
-        val nextSmv =
-          when (state.scenarioMode) {
-            ScenarioMode.REAL_FALL -> 20.2f + (sin(waveStep * 0.45) * 4.8).toFloat()
-            ScenarioMode.FALSE_ALARM -> 14.5f + (sin(waveStep * 0.35) * 2.6).toFloat()
-            ScenarioMode.CARDIO -> 9.8f + (Random.nextFloat() - 0.5f) * 0.7f
-            ScenarioMode.SAFE -> 9.8f + (Random.nextFloat() - 0.5f) * 0.8f
-          }
+  override fun onCleared() {
+    usb.close()
+    super.onCleared()
+  }
 
-        val freq = (state.heartRateBpm / 60.0) * 0.32
-        val nextPpg =
-          (50.0 + sin(waveStep * freq) * 30.0 + sin(waveStep * freq * 2.0) * 12.0).toFloat()
+  private fun disconnect() {
+    usb.close()
+    countdownJob?.cancel()
+    pendingFall = null
+    previousMode = null
+    toastJob?.cancel()
+    _uiState.update {
+      it.copy(connected = false, demo = false, liveAlert = false, waiting = false, scenarioMode = ScenarioMode.SAFE,
+        historyEvents = liveHistory, isBuzzerAlerting = false, toastMessage = null, worn = false)
+    }
+  }
 
-        _uiState.update { current ->
-          current.copy(
-            systemClock = timeFormat.format(Date()),
-            smvHistory = (current.smvHistory.drop(1) + nextSmv),
-            ppgHistory = (current.ppgHistory.drop(1) + nextPpg)
-          )
+  private fun connect() {
+    disconnect()
+    _uiState.update { it.copy(waiting = true) }
+    usb.connect(::sample) { message ->
+      disconnect()
+      showToast(message)
+    }
+  }
+
+  private fun sample(frame: String) {
+    val values = frame.split(',')
+    if (values.size != 11) return
+    val ai = values[1].toFloatOrNull()?.takeIf { it in 0f..100f } ?: return
+    val smv = values[2].toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return
+    val hr = values[3].toIntOrNull() ?: return
+    val oxygen = values[4].toIntOrNull() ?: return
+    val threshold = values[6].toIntOrNull() ?: return
+    val limit = values[7].toFloatOrNull()?.takeIf { it in 12f..22f } ?: return
+    val mode = when {
+      values[5] == "1" -> ScenarioMode.REAL_FALL
+      hr > 0 && hr !in 50..120 && _uiState.value.heartAlerts -> ScenarioMode.CARDIO
+      smv > limit || ai >= threshold -> ScenarioMode.FALSE_ALARM
+      else -> ScenarioMode.SAFE
+    }
+    val title = when (mode) {
+      ScenarioMode.REAL_FALL -> "Thiết bị phát hiện té ngã."
+      ScenarioMode.CARDIO -> "Nhịp tim ngoài ngưỡng cài đặt."
+      ScenarioMode.FALSE_ALARM -> "Vận động mạnh, chưa đạt cả hai ngưỡng."
+      ScenarioMode.SAFE -> "Chưa phát hiện té ngã."
+    }
+    val now = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+    val newEvent = previousMode != mode && mode != ScenarioMode.SAFE
+    previousMode = mode
+    if (newEvent) {
+      val category = when (mode) {
+        ScenarioMode.REAL_FALL -> IncidentCategory.FALL
+        ScenarioMode.CARDIO -> IncidentCategory.CARDIO
+        else -> IncidentCategory.FILTERED
+      }
+      val event = FallIncidentEvent(
+        id = System.currentTimeMillis(), category = category, emoji = "", title = title,
+        tagBadge = "", timeAndLocation = "Hôm nay, $now", rightStatusBadge = "",
+        smvText = "${smv.round1()} m/s²", aiText = "${ai.round1()}%",
+        hrText = if (hr > 0) "$hr BPM" else "—", spo2Text = if (oxygen > 0) "$oxygen%" else "—",
+        actionSummary = "ESP32-C3 · USB"
+      )
+      liveHistory = (listOf(event) + liveHistory).take(200)
+      if (mode != ScenarioMode.FALSE_ALARM) playBeep(ToneGenerator.TONE_PROP_BEEP2, 250)
+    }
+    _uiState.update {
+      it.copy(connected = true, waiting = false, demo = false, worn = values[9] == "1",
+        updated = now, scenarioMode = mode, heroSubtitle = title, heartRateBpm = hr, spo2Pct = oxygen,
+        aiFallPercent = ai.round1(), smvMs2 = smv.round1(), aiThreshold = threshold,
+        smvThreshold = limit, buzzerEnabled = values[8] == "1", historyEvents = liveHistory,
+        layer1Passed = ai >= threshold, layer2Passed = smv > limit,
+        isBuzzerAlerting = mode == ScenarioMode.REAL_FALL && values[8] == "1")
+    }
+    if (values[10] == "1") showToast("ESP32-C3 đã nhận lệnh thử còi.")
+    if (newEvent && mode == ScenarioMode.REAL_FALL && !_uiState.value.liveAlert) {
+      countdownJob?.cancel()
+      val seconds = _uiState.value.selectedCountdownOption
+      _uiState.update { it.copy(liveAlert = true, countdownSeconds = seconds) }
+      countdownJob = viewModelScope.launch {
+        repeat(seconds) {
+          delay(1000)
+          _uiState.update { it.copy(countdownSeconds = it.countdownSeconds - 1) }
         }
-        delay(80L)
+        showToast("Kiểm tra tình trạng và chọn gọi người thân nếu cần.")
       }
     }
+  }
+
+  fun action(command: String, value: String) {
+    val state = _uiState.value
+    when (command) {
+      "usb" -> connect()
+      "disconnect" -> disconnect()
+      "demo" -> {
+        if (value !in listOf("safe", "false_alarm", "real_fall", "cardio", "random")) return
+        if (!state.demo) {
+          disconnect()
+          _uiState.update { it.copy(demo = true, connected = true, historyEvents = emptyList()) }
+        }
+        simulateScenario(value)
+      }
+      "cancel" -> if (state.demo) cancelFallAlarm() else {
+        countdownJob?.cancel()
+        _uiState.update { it.copy(liveAlert = false) }
+      }
+      "sos" -> if (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL) callEmergencySos()
+      "delay" -> value.toIntOrNull()?.takeIf { it in 5..30 }?.let {
+        prefs.edit().putInt("delay", it).apply()
+        selectCountdownOption(it)
+      }
+      "heart" -> {
+        prefs.edit().putBoolean("heart", !state.heartAlerts).apply()
+        setHeartAlerts(!state.heartAlerts)
+      }
+      "contact" -> {
+        val name = value.substringBefore('|').trim().take(64)
+        val phone = value.substringAfter('|', "").trim()
+        if (name.isEmpty() || !phone.matches(Regex("[+]?[0-9]{7,15}"))) return showToast("Số điện thoại không hợp lệ.")
+        prefs.edit().putString("name", name).putString("phone", phone).apply()
+        setContact(name, phone)
+      }
+      "ai", "smv", "buzzer", "test" -> {
+        if (!state.connected) return showToast("Hãy kết nối USB hoặc chọn giả lập.")
+        val number = value.toIntOrNull() ?: 0
+        val request = when (command) {
+          "ai" -> if (number in 50..100) "FG AI $number" else return showToast("AI: 50–100%")
+          "smv" -> if (number in 120..220) "FG SMV $number" else return showToast("SMV: 12–22 m/s²")
+          "buzzer" -> if (state.buzzerEnabled) "FG BUZZER 0" else "FG BUZZER 1"
+          else -> "FG TEST"
+        }
+        if (!state.demo) {
+          if (usb.send(request)) showToast("Đang chờ ESP32-C3 cập nhật…") else showToast("Không gửi được lệnh.")
+        } else when (command) {
+          "ai" -> setAiThreshold(number)
+          "smv" -> updateSmvThreshold(number / 10f)
+          "buzzer" -> setBuzzer(!state.buzzerEnabled)
+          else -> triggerHardwareBuzzerTest()
+        }
+      }
+    }
+  }
+
+  private fun startClock() {
+    viewModelScope.launch {
+      val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+      while (true) {
+        _uiState.update { it.copy(systemClock = timeFormat.format(Date())) }
+        delay(1000L)
+      }
+    }
+  }
+
+  fun setAiThreshold(value: Int) {
+    _uiState.update { it.copy(aiThreshold = value) }
+  }
+
+  fun setBuzzer(enabled: Boolean) {
+    _uiState.update { it.copy(buzzerEnabled = enabled) }
+  }
+
+  fun setHeartAlerts(enabled: Boolean) {
+    _uiState.update { it.copy(heartAlerts = enabled) }
+  }
+
+  fun setContact(name: String, phone: String) {
+    _uiState.update { it.copy(emergencyContactName = name, emergencyPhone = phone) }
   }
 
   private fun startCountdownTimer() {
@@ -132,8 +285,9 @@ class MainScreenViewModel : ViewModel() {
           val remaining = _uiState.value.countdownSeconds - 1
           _uiState.update { it.copy(countdownSeconds = remaining) }
           if (remaining == 0) {
+            recordSimulatedSos()
             playBeep(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 450)
-            showToast("🚨 ĐÃ TỰ ĐỘNG GỬI TIN NHẮN VÀ TỌA ĐỘ SOS TỚI 115!")
+            showToast("Đã hoàn tất mô phỏng SOS. Không gửi tin nhắn hay vị trí.")
           }
         }
       }
@@ -167,6 +321,7 @@ class MainScreenViewModel : ViewModel() {
       }
 
     countdownJob?.cancel()
+    pendingFall = null
     val thresh = _uiState.value.smvThreshold
     val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 
@@ -181,9 +336,9 @@ class MainScreenViewModel : ViewModel() {
           it.copy(
             scenarioMode = ScenarioMode.SAFE,
             heroBadge = "TRẠNG THÁI: AN TOÀN",
-            heroTitle = "Người đeo đang hoạt động ổn định",
+            heroTitle = "Bạn đang an toàn",
             heroSubtitle =
-              "Hoạt động: Đi bộ sinh hoạt bình thường • Không có va chạm • AI TinyML tự tin ${(100f - ai).round1()}%.",
+              "Đứng lên ngồi xuống nhẹ nhàng, không có dấu hiệu va chạm.",
             heartRateBpm = hr,
             heartStatusBadge = "Bình thường (60-100)",
             spo2Pct = spo2,
@@ -202,7 +357,7 @@ class MainScreenViewModel : ViewModel() {
             isBuzzerAlerting = false
           )
         }
-        showToast("✅ Đã chuyển sang trạng thái: An toàn / Sinh hoạt")
+
       }
 
       ScenarioMode.FALSE_ALARM -> {
@@ -269,11 +424,11 @@ class MainScreenViewModel : ViewModel() {
         val ai =
           (preset.aiRange.start +
               Random.nextFloat() * (preset.aiRange.endInclusive - preset.aiRange.start))
-            .round1()
+            .round1().coerceAtLeast(_uiState.value.aiThreshold.toFloat())
         val hr = Random.nextInt(preset.hrRange.first, preset.hrRange.last + 1)
         val spo2 = Random.nextInt(preset.spo2Range.first, preset.spo2Range.last + 1)
 
-        val newEvent =
+        pendingFall =
           FallIncidentEvent(
             id = System.currentTimeMillis(),
             category = IncidentCategory.SOS_SENT,
@@ -281,7 +436,7 @@ class MainScreenViewModel : ViewModel() {
             title = "Phát hiện sự cố: ${preset.shortName}",
             tagBadge = "KHẨN CẤP",
             timeAndLocation = "Hôm nay, $nowTime • Cổ tay ESP32-C3",
-            rightStatusBadge = "ĐANG CẢNH BÁO",
+            rightStatusBadge = "SOS MÔ PHỎNG",
             smvText = "$smv m/s²",
             aiText = "$ai%",
             hrText = "$hr BPM",
@@ -312,11 +467,10 @@ class MainScreenViewModel : ViewModel() {
             layer2Warning = false,
             layer2Passed = true,
             buzzerHardwareState = "🔊 CÒI C3: ĐANG HÚ BÁO ĐỘNG",
-            isBuzzerAlerting = true,
-            historyEvents = listOf(newEvent) + it.historyEvents
+            isBuzzerAlerting = true
           )
         }
-        playBeep(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 350)
+        if (_uiState.value.buzzerEnabled) playBeep(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 350)
         startCountdownTimer()
         showToast("🚨 BÁO ĐỘNG: ${preset.badge}!")
       }
@@ -370,13 +524,24 @@ class MainScreenViewModel : ViewModel() {
             historyEvents = listOf(newEvent) + it.historyEvents
           )
         }
+        if (!_uiState.value.heartAlerts) return
         playBeep(ToneGenerator.TONE_PROP_BEEP2, 250)
         showToast("❤️ Cảnh báo sinh hiệu: Nhịp tim $hr BPM & SpO2 $spo2%")
       }
     }
   }
 
+  private fun recordSimulatedSos() {
+    val event = pendingFall ?: return
+    pendingFall = null
+    _uiState.update { it.copy(countdownSeconds = 0, historyEvents = listOf(event) + it.historyEvents) }
+  }
+
   fun cancelFallAlarm() {
+    if (pendingFall == null) {
+      simulateScenario("safe")
+      return
+    }
     countdownJob?.cancel()
     val elapsed = _uiState.value.totalCountdownSeconds - _uiState.value.countdownSeconds
     val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -396,18 +561,19 @@ class MainScreenViewModel : ViewModel() {
         hrText = "${cur.heartRateBpm} BPM",
         spo2Text = "${cur.spo2Pct}%",
         actionSummary =
-          "Người dùng bấm \"Tôi ổn (Tắt còi)\" sau $elapsed giây. Đã gửi lệnh MQTT tắt còi Buzzer xuống ESP32-C3."
+          "Người dùng bấm \"Tôi ổn (Tắt còi)\" sau $elapsed giây. Đã hủy mô phỏng SOS."
       )
 
     _uiState.update { it.copy(historyEvents = listOf(cancelledEvent) + it.historyEvents) }
     simulateScenario("safe")
-    showToast("✔ Người dùng xác nhận an toàn: Đã tắt còi C3 và hủy gọi SOS")
+    showToast("Đã hủy cảnh báo mô phỏng.")
   }
 
   fun callEmergencySos() {
     countdownJob?.cancel()
+    recordSimulatedSos()
     playBeep(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 400)
-    showToast("📞 Đang kết nối trực tiếp tổng đài 115 & gửi SMS định vị tới ${_uiState.value.emergencyPhone}!")
+    showToast("Đã mô phỏng SOS. Không thực hiện cuộc gọi hay gửi tin nhắn.")
   }
 
   fun updateSmvThreshold(newVal: Float) {
@@ -416,31 +582,7 @@ class MainScreenViewModel : ViewModel() {
   }
 
   fun selectCountdownOption(seconds: Int) {
-    _uiState.update {
-      it.copy(
-        selectedCountdownOption = seconds,
-        countdownSeconds = seconds,
-        totalCountdownSeconds = seconds
-      )
-    }
-    showToast("⏱️ Đã chọn thời gian đếm ngược cảnh báo: ${seconds}s")
-  }
-
-  fun toggleDualLayer(enabled: Boolean) {
-    _uiState.update { it.copy(isDualLayerEnabled = enabled) }
-    if (enabled) {
-      showToast("🛡️ Đã bật Thuật toán 2 lớp: Chống báo động giả tuyệt đối")
-    } else {
-      showToast("⚠️ Đã tắt kiểm duyệt TinyML: Chỉ kích hoạt theo ngưỡng SMV")
-    }
-  }
-
-  fun toggleAutoCall115(enabled: Boolean) {
-    _uiState.update { it.copy(autoCall115 = enabled) }
-  }
-
-  fun toggleAttachGps(enabled: Boolean) {
-    _uiState.update { it.copy(attachGpsLink = enabled) }
+    _uiState.update { it.copy(selectedCountdownOption = seconds) }
   }
 
   fun triggerHardwareBuzzerTest() {
@@ -448,7 +590,7 @@ class MainScreenViewModel : ViewModel() {
     viewModelScope.launch {
       _uiState.update { it.copy(isTestingBuzzer = true) }
       playBeep(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 400)
-      showToast("📢 Đang phát lệnh test còi Buzzer 85dB tới ESP32-C3 qua BLE/MQTT")
+      showToast("Đang thử âm báo trên điện thoại.")
       delay(1500L)
       _uiState.update { it.copy(isTestingBuzzer = false) }
     }

@@ -1,194 +1,128 @@
 package com.iot.fallalert.ui.main
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.res.AssetManager
+import android.net.Uri
+import android.webkit.WebChromeClient
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavKey
-import com.iot.fallalert.ui.theme.FallAlertAppTheme
-import com.iot.fallalert.ui.theme.GlacierColors
+import org.json.JSONObject
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 
-@Composable
-fun MainScreen(
-  onItemClick: (NavKey) -> Unit = {},
-  modifier: Modifier = Modifier,
-  viewModel: MainScreenViewModel = viewModel { MainScreenViewModel() }
-) {
-  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+private val screens = mapOf(
+  "home" to "fallalert_trang_ch",
+  "history" to "fallalert_l_ch_s",
+  "settings" to "fallalert_c_i_t"
+)
 
-  FallGuardGlacierContent(
-    state = uiState,
-    onSelectTab = viewModel::switchTab,
-    onSimulateScenario = viewModel::simulateScenario,
-    onCancelFallAlarm = viewModel::cancelFallAlarm,
-    onCallEmergencySos = viewModel::callEmergencySos,
-    onSwitchWaveform = viewModel::switchWaveform,
-    onSelectHistoryFilter = viewModel::filterHistory,
-    onResetHistoryFilter = viewModel::resetHistoryFilter,
-    onSmvThresholdChange = viewModel::updateSmvThreshold,
-    onSelectCountdownOption = viewModel::selectCountdownOption,
-    onToggleDualLayer = viewModel::toggleDualLayer,
-    onToggleAutoCall115 = viewModel::toggleAutoCall115,
-    onToggleAttachGps = viewModel::toggleAttachGps,
-    onTriggerBuzzerTest = viewModel::triggerHardwareBuzzerTest,
-    onSaveConfig = viewModel::saveHardwareConfiguration,
-    onShowToast = viewModel::showToast,
-    modifier = modifier
-  )
+// Stitch exports three standalone documents with fragment links and a CDN-based head.
+// Keep the exported body and resolve the stylesheet and tab links inside the APK.
+internal fun AssetManager.stitchPage(tab: String): String {
+  val path = "${screens.getValue(tab)}/code.html"
+  val source = open(path).bufferedReader().use { it.readText() }
+  val page = source.substringBefore("<script") +
+    """<link rel="stylesheet" href="stitch.css">""" +
+    source.substring(source.indexOf("<style>"))
+  return page
+    .replace("</head>", """<style>body{visibility:hidden}</style></head>""")
+    .replace("</body>", """<script src="stitch.js"></script></body>""")
+    .replace("../home-monitoring/FallAlertHome.html", "#home")
+    .replace("../history/FallAlertHistory.html", "#history")
+    .replace("../settings/FallAlertSettings.html", "#settings")
+    .replace("href=\"#", "href=\"https://fallalert.invalid/")
+}
+
+private fun chooseSource(context: Context, model: MainScreenViewModel) {
+  val choices = arrayOf("ESP32-C3 · USB OTG", "Giả lập · An toàn", "Giả lập · Vận động mạnh",
+    "Giả lập · Té ngã", "Giả lập · Nhịp tim", "Giả lập · Ngẫu nhiên")
+  val modes = listOf("safe", "false_alarm", "real_fall", "cardio", "random")
+  AlertDialog.Builder(context).setTitle("Nguồn dữ liệu").setItems(choices) { _, index ->
+    if (index == 0) model.action("usb", "") else model.action("demo", modes[index - 1])
+  }.show()
 }
 
 @Composable
-fun FallGuardGlacierContent(
-  state: FallGuardUiState,
-  onSelectTab: (AppTab) -> Unit,
-  onSimulateScenario: (String) -> Unit,
-  onCancelFallAlarm: () -> Unit,
-  onCallEmergencySos: () -> Unit,
-  onSwitchWaveform: (WaveformMode) -> Unit,
-  onSelectHistoryFilter: (HistoryFilter) -> Unit,
-  onResetHistoryFilter: () -> Unit,
-  onSmvThresholdChange: (Float) -> Unit,
-  onSelectCountdownOption: (Int) -> Unit,
-  onToggleDualLayer: (Boolean) -> Unit,
-  onToggleAutoCall115: (Boolean) -> Unit,
-  onToggleAttachGps: (Boolean) -> Unit,
-  onTriggerBuzzerTest: () -> Unit,
-  onSaveConfig: () -> Unit,
-  onShowToast: (String) -> Unit,
-  modifier: Modifier = Modifier
-) {
-  val scrollState = rememberScrollState()
+fun MainScreen(model: MainScreenViewModel = viewModel()) {
+  val state by model.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  var tab by rememberSaveable { mutableStateOf("home") }
+  var loaded by remember { mutableStateOf(false) }
+  BackHandler(enabled = tab != "home") { tab = "home" }
+  LaunchedEffect(state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL)) {
+    if (state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL)) tab = "home"
+  }
+  LaunchedEffect(state.toastMessage) {
+    state.toastMessage?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+  }
 
-  Box(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            colors =
-              listOf(
-                GlacierColors.Glacier100,
-                GlacierColors.Glacier50,
-                GlacierColors.Slate50
-              )
-          )
-        )
-        .statusBarsPadding()
-        .navigationBarsPadding()
-  ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      // Persistent Top App Header
-      FallGuardTopHeader(systemClock = state.systemClock)
+  AndroidView(
+    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+    factory = { host ->
+      WebView(host).apply {
+        settings.blockNetworkLoads = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.javaScriptEnabled = true
+        webChromeClient = WebChromeClient()
+        webViewClient = object : WebViewClient() {
+          override fun onPageFinished(view: WebView, url: String) {
+            loaded = true
+          }
 
-      // Scrollable Active Tab Content
-      Column(
-        modifier =
-          Modifier.weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-      ) {
-        when (state.currentTab) {
-          AppTab.HOME -> {
-            HomeTabScreen(
-              state = state,
-              onCancelFallAlarm = onCancelFallAlarm,
-              onCallEmergencySos = onCallEmergencySos,
-              onSwitchWaveform = onSwitchWaveform
-            )
-          }
-          AppTab.HISTORY -> {
-            HistoryTabScreen(
-              state = state,
-              onSelectFilter = onSelectHistoryFilter,
-              onResetFilter = onResetHistoryFilter,
-              onExportPdf = { onShowToast("📄 Đang xuất file báo cáo lịch sử CSV/PDF...") }
-            )
-          }
-          AppTab.SETTINGS -> {
-            SettingsTabScreen(
-              state = state,
-              onSmvThresholdChange = onSmvThresholdChange,
-              onSelectCountdownOption = onSelectCountdownOption,
-              onToggleDualLayer = onToggleDualLayer,
-              onToggleAutoCall115 = onToggleAutoCall115,
-              onToggleAttachGps = onToggleAttachGps,
-              onTriggerBuzzerTest = onTriggerBuzzerTest,
-              onSaveConfig = onSaveConfig,
-              onShowToast = onShowToast
-            )
+          override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (!request.isForMainFrame || uri.host != "fallalert.invalid") return true
+            val destination = uri.lastPathSegment ?: return true
+            when (destination) {
+              in screens -> tab = destination
+              "source" -> chooseSource(context, model)
+              "dial" -> {
+                val phone = model.uiState.value.emergencyPhone
+                if (phone.isBlank()) tab = "settings"
+                else try {
+                  context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+                } catch (_: ActivityNotFoundException) {
+                  model.showToast("Không tìm thấy ứng dụng gọi điện.")
+                }
+              }
+              else -> model.action(destination, uri.getQueryParameter("value").orEmpty())
+            }
+            return true
           }
         }
-
-        // Extra bottom space so floating simulator dock & bottom nav don't cover content
-        Spacer(modifier = Modifier.height(145.dp))
+      }
+    },
+    onRelease = { it.destroy() },
+    update = { browser ->
+      val pageReady = loaded
+      if (browser.tag != tab) {
+        loaded = false
+        browser.tag = tab
+        browser.loadDataWithBaseURL("file:///android_asset/", browser.context.assets.stitchPage(tab),
+          "text/html", "UTF-8", null)
+      } else if (pageReady) {
+        val json = JSONObject.quote(state.pageData(tab))
+        browser.evaluateJavascript("window.render && window.render(JSON.parse($json))", null)
       }
     }
-
-    // Bottom Docked Simulator + Navigation Bar
-    Column(
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      SimulatorFloatingDock(
-        currentScenario = state.scenarioMode,
-        onSelectScenario = onSimulateScenario,
-        modifier = Modifier.padding(bottom = 8.dp)
-      )
-
-      GlacierBottomNavBar(
-        currentTab = state.currentTab,
-        historyCount = state.historyEvents.size,
-        onSelectTab = onSelectTab
-      )
-    }
-
-    // Top Animated Toast Notification Overlay
-    GlacierToastOverlay(
-      toastMessage = state.toastMessage,
-      modifier = Modifier.align(Alignment.TopCenter)
-    )
-  }
-}
-
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-fun MainScreenPreview() {
-  FallAlertAppTheme {
-    FallGuardGlacierContent(
-      state = FallGuardUiState(),
-      onSelectTab = {},
-      onSimulateScenario = {},
-      onCancelFallAlarm = {},
-      onCallEmergencySos = {},
-      onSwitchWaveform = {},
-      onSelectHistoryFilter = {},
-      onResetHistoryFilter = {},
-      onSmvThresholdChange = {},
-      onSelectCountdownOption = {},
-      onToggleDualLayer = {},
-      onToggleAutoCall115 = {},
-      onToggleAttachGps = {},
-      onTriggerBuzzerTest = {},
-      onSaveConfig = {},
-      onShowToast = {}
-    )
-  }
+  )
 }
