@@ -47,7 +47,7 @@
   (gr_arc (start 155.00 100.00) (mid 157.12 100.88) (end 158.00 103.00) (stroke (width 0.15) (type solid)) (layer "Edge.Cuts") (uuid "6fe5817f-a9ac-4a41-8796-1ee8c274d080"))
   (gr_arc (start 158.00 139.00) (mid 157.12 141.12) (end 155.00 142.00) (stroke (width 0.15) (type solid)) (layer "Edge.Cuts") (uuid "c81b6275-7290-4ebc-9da6-0adfbb620d97"))
   (gr_arc (start 103.00 142.00) (mid 100.88 141.12) (end 100.00 139.00) (stroke (width 0.15) (type solid)) (layer "Edge.Cuts") (uuid "e350f92e-24d2-4029-8432-25f35853908c"))
-  (gr_text "FallGuard C3 v2.0 (1-Layer Draft)" (at 129.00 102.60 0) (layer "F.SilkS") (uuid "734fd2ed-13f4-4e8b-9d62-38976f0af792") (effects (font (size 1.1 1.1) (thickness 0.18))))
+  (gr_text "FallGuard C3 v2.0 (1-Layer)" (at 129.00 102.60 0) (layer "F.SilkS") (uuid "734fd2ed-13f4-4e8b-9d62-38976f0af792") (effects (font (size 1.1 1.1) (thickness 0.18))))
   (gr_text "MAX30102 WRIST SIDE" (at 129.00 139.80 0) (layer "B.SilkS") (uuid "f6961db1-0a0e-42ff-a13e-c36479c898ef") (effects (font (size 1.0 1.0) (thickness 0.16)) (justify mirror)))
   (footprint "MountingHole:MountingHole_2.2mm_M2" (layer "B.Cu") (uuid "486cf3b7-96e8-47df-8725-92145d64a2ea") (at 103.50 103.50)
     (pad "" np_thru_hole circle (at 0 0) (size 2.2 2.2) (drill 2.2) (layers "*.Cu" "*.Mask") (uuid "abe58409-f9e5-4ed9-a184-345f5be20b88"))
