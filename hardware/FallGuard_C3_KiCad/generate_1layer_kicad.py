@@ -505,4 +505,107 @@ def generate_1layer_pcb():
     )
 
     # Helper to chamfer 90-degree bends into clean 45-degree diagonal corners
-    
+    def chamfer_45(pts, chamfer_mm=1.2):
+        if len(pts) < 3:
+            return pts
+        out = [pts[0]]
+        for i in range(1, len(pts) - 1):
+            p0, p1, p2 = pts[i - 1], pts[i], pts[i + 1]
+            dx1, dy1 = p1[0] - p0[0], p1[1] - p0[1]
+            dx2, dy2 = p2[0] - p1[0], p2[1] - p1[1]
+            l1 = math.hypot(dx1, dy1)
+            l2 = math.hypot(dx2, dy2)
+            if l1 < 1e-4 or l2 < 1e-4:
+                continue
+            ux1, uy1 = dx1 / l1, dy1 / l1
+            ux2, uy2 = dx2 / l2, dy2 / l2
+            # Skip collinear segments
+            if abs(ux1 * uy2 - uy1 * ux2) < 1e-3:
+                continue
+            c = min(chamfer_mm, l1 * 0.35, l2 * 0.35)
+            out.append((p1[0] - ux1 * c, p1[1] - uy1 * c))
+            out.append((p1[0] + ux2 * c, p1[1] + uy2 * c))
+        out.append(pts[-1])
+        return out
+
+    # Helper to route 100% single-layer B.Cu copper segments with 45-deg corners (ZERO vias, ZERO F.Cu!)
+    def route_bcu(net_name, width, pts, chamfer_mm=1.2):
+        nid = net_map[net_name]
+        c_pts = chamfer_45(pts, chamfer_mm=chamfer_mm)
+        for i in range(len(c_pts) - 1):
+            (ax, ay), (bx, by) = c_pts[i], c_pts[i + 1]
+            if abs(ax - bx) < 1e-4 and abs(ay - by) < 1e-4:
+                continue
+            w(f'  (segment (start {ax:.3f} {ay:.3f}) (end {bx:.3f} {by:.3f}) (width {width:.2f}) (layer "B.Cu") (net {nid}) (uuid "{uid()}"))')
+
+    # --- POWER TRACKS (0.80mm on B.Cu) ---
+    # VBAT+: J_BAT.1 -> U4.1
+    route_bcu("VBAT+", 0.80, [pad_coords[("J_BAT", "1")], (OX + 7.5, OY + 37.8), (OX + 15.0, OY + 37.8), pad_coords[("U4", "1")]])
+    # VOUT_BAT: U4.3 -> SW_PWR.1
+    route_bcu("VOUT_BAT", 0.80, [pad_coords[("U4", "3")], (OX + 20.08, OY + 37.8), (OX + 27.5, OY + 37.8), pad_coords[("SW_PWR", "1")]])
+    # VSW_BAT: SW_PWR.2 -> D1.1
+    route_bcu("VSW_BAT", 0.80, [pad_coords[("SW_PWR", "2")], (OX + 30.04, OY + 37.8), (OX + 36.5, OY + 37.8), pad_coords[("D1", "1")]])
+    # +5V_IN: D1.2 -> U1.9 (5V) routed cleanly around right/top perimeter
+    route_bcu("+5V_IN", 0.80, [pad_coords[("D1", "2")], (OX + 55.2, OY + 35.0), (OX + 55.2, OY + 6.0), (u1_x + 15.24, OY + 6.0), pad_coords[("U1", "9")]])
+
+    # +3V3 Bus: U1.11 -> C1.1 -> BZ1.3 -> U3.1, and branch up to U2.1, and down to R1.1/R2.1
+    route_bcu("+3V3", 0.80, [pad_coords[("U1", "11")], pad_coords[("C1", "1")], (OX + 40.5, OY + 14.0), (OX + 40.5, OY + 16.58), pad_coords[("BZ1", "3")]])
+    route_bcu("+3V3", 0.80, [pad_coords[("BZ1", "3")], (OX + 43.0, OY + 19.5), pad_coords[("U3", "1")]])
+    route_bcu("+3V3", 0.80, [pad_coords[("U1", "11")], (u1_x + 13.0, OY + 14.08), (u1_x + 13.0, OY + 6.5), (u2_x, OY + 6.5), pad_coords[("U2", "1")]])
+    route_bcu("+3V3", 0.80, [pad_coords[("R1", "1")], (OX + 18.0, OY + 32.5), (OX + 29.0, OY + 32.5), pad_coords[("R2", "1")]])
+
+    # --- SIGNAL TRACKS (0.40mm on B.Cu) ---
+    # I2C_SDA: U1.4 -> U2.4 & R1.2 & U3.4
+    route_bcu("I2C_SDA", 0.40, [pad_coords[("U1", "4")], pad_coords[("U2", "4")]])
+    route_bcu("I2C_SDA", 0.40, [pad_coords[("U1", "4")], (u1_x + 3.0, OY + 16.62), (u1_x + 3.0, OY + 28.5), (OX + 25.62, OY + 28.5), pad_coords[("R1", "2")]])
+    route_bcu("I2C_SDA", 0.40, [pad_coords[("R1", "2")], (OX + 25.62, OY + 29.62), (OX + 43.0, OY + 29.62), pad_coords[("U3", "4")]])
+
+    # I2C_SCL: U1.5 -> U2.3 & R2.2 & U3.3
+    route_bcu("I2C_SCL", 0.40, [pad_coords[("U1", "5")], (u1_x - 3.5, OY + 19.16), (u1_x - 3.5, OY + 14.08), pad_coords[("U2", "3")]])
+    route_bcu("I2C_SCL", 0.40, [pad_coords[("U1", "5")], (u1_x + 6.0, OY + 19.16), (u1_x + 6.0, OY + 27.0), (OX + 36.62, OY + 27.0), pad_coords[("R2", "2")]])
+    route_bcu("I2C_SCL", 0.40, [pad_coords[("R2", "2")], (OX + 39.5, OY + 27.08), pad_coords[("U3", "3")]])
+
+    # BUZZER_IO: U1.13 -> BZ1.2
+    route_bcu("BUZZER_IO", 0.40, [pad_coords[("U1", "13")], (OX + 39.2, OY + 19.16), (OX + 39.2, OY + 14.04), pad_coords[("BZ1", "2")]])
+
+    # BTN_CANCEL: U1.12 -> SW_CANCEL.1 & C3.1
+    route_bcu("BTN_CANCEL", 0.40, [pad_coords[("U1", "12")], (OX + 36.8, OY + 16.62), (OX + 36.8, OY + 23.0), (OX + 46.25, OY + 23.0), pad_coords[("SW_CANCEL", "1")]])
+    route_bcu("BTN_CANCEL", 0.40, [pad_coords[("SW_CANCEL", "2")], pad_coords[("C3", "1")]])
+
+    # GND Copper Pour Zone on B.Cu (connects all GND pads cleanly on 1-layer board)
+    w(f'  (zone (net 1) (net_name "GND") (layer "B.Cu") (uuid "{uid()}")')
+    w('    (hatch edge 0.5)')
+    w('    (connect_pads (clearance 0.35))')
+    w('    (min_thickness 0.25)')
+    w('    (fill yes (thermal_gap 0.35) (thermal_bridge_width 0.5))')
+    w(f'    (polygon (pts (xy {x0 + 1.0:.2f} {y0 + 1.0:.2f}) (xy {x1 - 1.0:.2f} {y0 + 1.0:.2f}) (xy {x1 - 1.0:.2f} {y1 - 1.0:.2f}) (xy {x0 + 1.0:.2f} {y1 - 1.0:.2f})))')
+    w('  )')
+
+    w(')')
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    sch = generate_schematic()
+    pcb = generate_1layer_pcb()
+
+    # Validate balanced parentheses
+    assert sch.count("(") == sch.count(")"), "Unbalanced parens in schematic!"
+    assert pcb.count("(") == pcb.count(")"), "Unbalanced parens in PCB!"
+    assert "(via " not in pcb, "1-layer PCB must have ZERO vias!"
+    assert '(segment ' in pcb and '(layer "F.Cu")' not in pcb, "1-layer PCB must have ZERO F.Cu tracks!"
+
+    sch_path = os.path.join(OUT_DIR, "FallGuard_C3.kicad_sch")
+    pcb_path = os.path.join(OUT_DIR, "FallGuard_C3.kicad_pcb")
+    with open(sch_path, "w", encoding="utf-8") as f:
+        f.write(sch)
+    with open(pcb_path, "w", encoding="utf-8") as f:
+        f.write(pcb)
+
+    print(f"Generated 1-Layer KiCad 8 Schematic: {sch_path} ({len(sch)} bytes)")
+    print(f"Generated 1-Layer KiCad 8 PCB:       {pcb_path} ({len(pcb)} bytes)")
+    print("Verification: 0 vias, 0 F.Cu tracks, balanced S-expressions PASS!")
+
+
+if __name__ == "__main__":
+    main()
