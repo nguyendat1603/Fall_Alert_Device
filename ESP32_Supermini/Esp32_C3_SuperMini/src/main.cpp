@@ -11,12 +11,16 @@
 // ==========================================
 // CẤU HÌNH CHÂN CHO ESP32-C3 SUPERMINI
 // ==========================================
-#define I2C_SDA_PIN   8     // Chân SDA chung cho cả MPU6050 (0x68) và MAX30102 (0x57)
-#define I2C_SCL_PIN   9     // Chân SCL chung cho cả MPU6050 (0x68) và MAX30102 (0x57)
-#define BUZZER_PIN    3     // Chân điều khiển Buzzer (GPIO 3)
+#define I2C_SDA_PIN       8       // Chân SDA chung cho cả MPU6050 (0x68) và MAX30102 (0x57)
+#define I2C_SCL_PIN       9       // Chân SCL chung cho cả MPU6050 (0x68) và MAX30102 (0x57)
+#define BUZZER_PIN        3       // Chân điều khiển Buzzer (GPIO 3)
+#define CANCEL_BTN_PIN    4       // Nút nhấn hủy báo động giả (GPIO 4, INPUT_PULLUP, Active-LOW)
 
-#define FREQUENCY_HZ  EI_CLASSIFIER_FREQUENCY   // Mặc định là 50Hz (20ms/mẫu)
-#define INTERVAL_MS   (1000 / FREQUENCY_HZ)
+#define FALL_COUNTDOWN_MS 30000UL // Thời gian đếm ngược 30 giây trước khi gửi cảnh báo về điện thoại
+#define BTN_DEBOUNCE_MS   50UL    // Thời gian chống dội nút nhấn (50ms)
+
+#define FREQUENCY_HZ      EI_CLASSIFIER_FREQUENCY   // Mặc định là 50Hz (20ms/mẫu)
+#define INTERVAL_MS       (1000 / FREQUENCY_HZ)
 
 Adafruit_MPU6050 mpu;
 MAX30105 particleSensor;
@@ -53,6 +57,53 @@ void buzzerOn() {
 void buzzerOff() {
     digitalWrite(BUZZER_PIN, HIGH);
     pinMode(BUZZER_PIN, INPUT);
+}
+
+// ==========================================
+// TRẠNG THÁI ĐẾM NGƯỢC 30 GIÂY & NÚT HỦY BÁO ĐỘNG GIẢ (GPIO 4)
+// ==========================================
+enum AlertState {
+    NORMAL_MONITORING,
+    FALL_PENDING,
+    FALL_CONFIRMED
+};
+
+AlertState alertState = NORMAL_MONITORING;
+unsigned long fallDetectedMs = 0;
+unsigned long lastCountdownLogSec = 0;
+float pendingFallScore = 0.0f;
+float pendingMaxSmv = 0.0f;
+
+static bool lastBtnReading = HIGH;
+static bool stableBtnState = HIGH;
+static unsigned long lastBtnDebounceMs = 0;
+
+void resetCancelButtonState() {
+    bool current = digitalRead(CANCEL_BTN_PIN);
+    lastBtnReading = current;
+    stableBtnState = current;
+    lastBtnDebounceMs = millis();
+}
+
+// Kiểm tra nút nhấn hủy báo động giả (Active-LOW, có chống dội 50ms)
+bool isCancelButtonPressed() {
+    bool reading = digitalRead(CANCEL_BTN_PIN);
+    unsigned long now = millis();
+
+    if (reading != lastBtnReading) {
+        lastBtnDebounceMs = now;
+        lastBtnReading = reading;
+    }
+
+    if ((now - lastBtnDebounceMs) >= BTN_DEBOUNCE_MS) {
+        if (reading != stableBtnState) {
+            stableBtnState = reading;
+            if (stableBtnState == LOW) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // Hàm đọc nhanh FIFO của MAX30102 (không làm trễ nhịp 50Hz của MPU6050)
@@ -148,6 +199,8 @@ void updateHeartRateAndSpO2() {
 void setup() {
     Serial.begin(115200);
     buzzerOff(); // Tắt còi ngay lập tức khi cấp nguồn
+    pinMode(CANCEL_BTN_PIN, INPUT_PULLUP); // Nút nhấn hủy báo động giả trên GPIO 4 (Active-LOW)
+    resetCancelButtonState();
 
     // Đợi kết nối USB CDC trên ESP32-C3 (tối đa 2.5 giây nếu không cắm Serial Monitor)
     unsigned long start_wait = millis();
@@ -235,7 +288,79 @@ static void readCommands() {
 }
 
 
+void sendFallAlertToPhone(float fallScore, float maxSmv) {
+    bool worn = max30102_ready && fingerDetected;
+    int hr = worn ? beatAvg : 0;
+    int spo2 = worn ? spo2Value : 0;
+
+    char jsonPayload[256];
+    snprintf(jsonPayload, sizeof(jsonPayload),
+             "{\"event\":\"FALL_CONFIRMED\",\"fall_prob\":%.1f,\"impact_smv\":%.2f,"
+             "\"heart_rate\":%d,\"spo2\":%d,\"worn\":%s,\"timestamp_ms\":%lu}",
+             fallScore * 100.0f, maxSmv, hr, spo2, worn ? "true" : "false", millis());
+
+    Serial.println("\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+    Serial.println(">>> HẾT 30 GIÂY - XÁC NHẬN TÉ NGÃ! GỬI CẢNH BÁO VỀ ĐIỆN THOẠI <<<");
+    Serial.print("MQTT/BLE_PAYLOAD: ");
+    Serial.println(jsonPayload);
+    Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n");
+
+    // TODO: Gửi jsonPayload qua MQTT hoặc BLE tới ứng dụng điện thoại
+
+    // Hú còi cảnh báo khẩn cấp (3 hồi dài)
+    for (int i = 0; buzzerEnabled && i < 3; i++) {
+        buzzerOn();
+        delay(300);
+        buzzerOff();
+        delay(150);
+    }
+}
+
 void loop() {
+    // Xử lý trạng thái đếm ngược 30 giây chờ người dùng hủy báo động giả
+    if (alertState == FALL_PENDING) {
+        readCommands();
+        updateHeartRateAndSpO2();
+
+        // 1. Nếu người dùng nhấn nút GPIO 4 -> Hủy báo động giả ngay lập tức
+        if (isCancelButtonPressed()) {
+            buzzerOff();
+            alertState = NORMAL_MONITORING;
+            Serial.println("Hủy báo động giả - Không gửi về điện thoại");
+            return;
+        }
+
+        unsigned long elapsed = millis() - fallDetectedMs;
+
+        // 2. Hết 30 giây mà không nhấn nút -> Xác nhận té ngã và gửi cảnh báo về điện thoại
+        if (elapsed >= FALL_COUNTDOWN_MS) {
+            buzzerOff();
+            alertState = FALL_CONFIRMED;
+            sendFallAlertToPhone(pendingFallScore, pendingMaxSmv);
+            alertState = NORMAL_MONITORING;
+            return;
+        }
+
+        // 3. Kêu còi bíp ngắt quãng tại chỗ (150ms kêu / 850ms nghỉ mỗi giây)
+        unsigned long phaseMs = elapsed % 1000UL;
+        if (buzzerEnabled && phaseMs < 150UL) {
+            buzzerOn();
+        } else {
+            buzzerOff();
+        }
+
+        // 4. In đếm ngược mỗi giây ra Serial
+        unsigned long remainingSec = (FALL_COUNTDOWN_MS - elapsed + 999UL) / 1000UL;
+        if (remainingSec != lastCountdownLogSec) {
+            lastCountdownLogSec = remainingSec;
+            Serial.printf("[FALL_PENDING] Đếm ngược gửi cảnh báo: %lu giây (Nhấn nút GPIO %d để hủy)...\n",
+                          remainingSec, CANCEL_BTN_PIN);
+        }
+
+        delay(5);
+        return;
+    }
+
     float max_smv = 0.0; // Lưu đỉnh gia tốc va chạm lớn nhất (Signal Magnitude Vector) trong 2 giây
 
     // 1. Thu thập đủ 1 cửa sổ 2 giây dữ liệu 6 trục từ MPU6050 (50Hz = 20ms/mẫu)
@@ -332,20 +457,21 @@ void loop() {
                       is_real_fall ? "🚨 TÉ NGÃ THẬT!" : "Bình thường");
     }
 
-    // 7. CẢNH BÁO CÒI: Chỉ hú còi khi thỏa mãn cả AI + Lực va chạm thực tế
+    // 7. KÍCH HOẠT ĐẾM NGƯỢC 30 GIÂY (FALL_PENDING): Cho phép nhấn nút GPIO 4 để hủy báo động giả
     if (is_real_fall) {
         Serial.println("\n***************************************************");
         Serial.println(">>> CẢNH BÁO: PHÁT HIỆN VA CHẠM & TÉ NGÃ ĐEO TAY! <<<");
         if (fingerDetected) {
             Serial.printf(">>> CHỈ SỐ SINH TỒN LÚC NGÃ: Nhịp tim = %d BPM | SpO2 = %d%% <<<\n", beatAvg, spo2Value);
         }
+        Serial.printf(">>> BẮT ĐẦU ĐẾM NGƯỢC 30 GIÂY - NHẤN NÚT GPIO %d ĐỂ HỦY BÁO ĐỘNG GIẢ <<<\n", CANCEL_BTN_PIN);
         Serial.println("***************************************************\n");
-        
-        for (int i = 0; buzzerEnabled && i < 3; i++) {
-            buzzerOn();
-            delay(150);
-            buzzerOff();
-            delay(100);
-        }
+
+        alertState = FALL_PENDING;
+        fallDetectedMs = millis();
+        lastCountdownLogSec = 0;
+        pendingFallScore = fall_score;
+        pendingMaxSmv = max_smv;
+        resetCancelButtonState();
     }
 }
