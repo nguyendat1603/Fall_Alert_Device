@@ -1,0 +1,8 @@
+(footprint "FG_J4" (version 20240108)(generator "pcbnew")(layer "F.Cu")
+(property "Reference" "J4" (at 0 0)(layer "F.Fab") hide  (effects(font(size 0.8 0.8)(thickness 0.12))))
+(property "Value" "Switched 5V input" (at 0 0)(layer "F.Fab") hide  (effects(font(size 0.8 0.8)(thickness 0.12))))
+
+(pad "1" thru_hole rect (at 0.000 0.000)(size 2.1 2.1)(drill 1.2)(layers "*.Cu" "*.Mask"))
+(pad "2" thru_hole circle (at 2.540 0.000)(size 2.1 2.1)(drill 1.2)(layers "*.Cu" "*.Mask"))
+
+)
