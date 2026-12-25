@@ -1,0 +1,15 @@
+# Large raw third-party datasets (keep notes tracked)
+New_dataset/*
+!New_dataset/DATASET_NOTES.txt
+
+# Hardware local history & duplicate browser downloads
+hardware/Vongtaychongnga/.history/
+hardware/FallGuard (1).kicad_pcb
+hardware/FallGuard-2L-Gerber (2).zip
+
+# Build & tool caches
+.pio/
+.gradle/
+**/build/
+__pycache__/
+*.pyc
