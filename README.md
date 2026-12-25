@@ -101,17 +101,18 @@ Hệ thống phần cứng đeo tay sử dụng vi điều khiển **ESP32-C3 Su
   * **129 kịch bản sinh hoạt & giả ngã (`wearable_dataset/adl`):** Đi bộ bình thường (`normal_walking`), đi bộ nhanh (`brisk_walking`), đứng lên ngồi xuống (`sit_to_stand`), ngồi phịch mạnh xuống ghế (`abrupt_sit`), cúi với đồ (`reach_and_bend`), leo cầu thang (`stairs_up_down`), vấp chân nhưng tự giữ thăng bằng (`stumble_recovery`), trở mình trên giường (`bed_turn_rest`).
   * **Đồng bộ đơn vị vật lý với `Adafruit_MPU6050`:** Gia tốc quy đổi từ $g$ sang **$m/s^2$** ($\times 9.80665$), vận tốc góc từ $\text{deg/s}$ sang **$\text{rad/s}$** ($\times \pi / 180$), nội suy tuyến tính khử toàn bộ điểm khuyết `NaN` và chuẩn hóa về tần số **50Hz** (`20ms`/mẫu).
 
-### 4.2. Công thức Kiểm chứng Xác thực 2 Lớp trên ESP32-C3 (`src/main.cpp`)
-Trong mỗi cửa sổ 2 giây, vi điều khiển tính biên độ vector gia tốc tổng hợp:
+### 4.2. Thuật toán Hybrid 4 Pha trên ESP32-C3 (`ESP32_Supermini/Esp32_C3_SuperMini/src/main.cpp`)
+Bên cạnh kiểm chứng AI TinyML, phiên bản mới nâng cấp lên **Thuật toán Nhận Diện Té Ngã Cổ Tay 4 Pha (4-Phase Hybrid Fall Detection)** kết hợp động học vật lý (Free-Fall → Impact → Gyro Rotation → Post-Fall Stillness) và báo động 2 pha kèm nút hủy phần cứng **GPIO 4**:
 
-$$SMV = \sqrt{a_x^2 + a_y^2 + a_z^2}$$
-
-Báo động té ngã chỉ được kích hoạt khi **cả 2 điều kiện** cùng thỏa mãn:
-
-$$\text{IsRealFall} = \left( P_{\text{TinyML}}(\text{fall}) \ge 0.75 \right) \land \left( \max(SMV) > 16.0\text{ m/s}^2 \right)$$
-
-* Nếu chỉ vung tay mạnh ($\max(SMV) > 16.0\text{ m/s}^2$ nhưng $P_{\text{TinyML}}(\text{fall}) < 0.75$): **Hệ thống tự động chặn báo giả.**
-* Nếu đặt nghiêng hoặc xoay cổ tay giống tư thế nằm nhưng không có va đập ($\max(SMV) \le 16.0\text{ m/s}^2$): **Hệ thống tự động chặn báo giả.**
+* **Tính toán 4 chỉ số trong cửa sổ 2 giây (50Hz):** `min_smv` (rơi tự do trước va chạm), `max_smv` (đỉnh lực va chạm tiếp đất), `max_gyro` (tốc độ xoay cổ tay $\sqrt{g_x^2 + g_y^2 + g_z^2}$ tính bằng rad/s) và `post_gyro_avg` (độ ổn định/bất động sau đỉnh va chạm `impact_idx`).
+* **Điều kiện kích hoạt Hybrid:**
+  ```cpp
+  (max_smv > impactLimit) && (max_gyro > 2.8f) && ((fall_score >= aiPercent / 100.0f) || (min_smv < 7.0f && max_smv > 28.0f))
+  ```
+* **Báo động 2 pha + Nút hủy `GPIO 4` (`INPUT_PULLUP`, debounce 50ms) + MQTT (`broker.emqx.io`):**
+  * **Pha 1 (`FALL_PENDING`, 0–30s):** Kêu còi bíp tại chỗ; nếu nhấn nút `GPIO 4` trong 30 giây sẽ hủy báo động giả ngay lập tức (không gửi cảnh báo về điện thoại).
+  * **Pha 2 (`FALL_CONFIRMED`, sau 30s):** Gửi JSON khẩn cấp qua MQTT (`fall_alert/c3_wrist/alert`) và tiếp tục hú còi liên tục; nếu người đeo nhấn `GPIO 4` trong pha này, còi tắt nhưng vẫn gửi trạng thái `ELDERLY_MUTED_AFTER_FALL` về ứng dụng Android để người thân kiểm tra.
+* **Tài liệu nghiên cứu & so sánh Dataset cổ tay thực tế (`UP-Fall`, `SisFall`, `UMAFall`, `SmartWatch/Notch` vs `wearable_dataset`):** Xem chi tiết tại [docs/WRIST_FALL_ALGORITHM_RESEARCH.md](file:///d:/Fall_Alert/Fall_Alert_Sys/docs/WRIST_FALL_ALGORITHM_RESEARCH.md).
 
 ---
 
@@ -152,12 +153,15 @@ $$\text{IsRealFall} = \left( P_{\text{TinyML}}(\text{fall}) \ge 0.75 \right) \la
    ```
 3. Cắm cáp USB Type-C vào mạch **ESP32-C3 SuperMini**, bấm nút **Upload (➔)** trên thanh trạng thái PlatformIO và mở **Serial Monitor (`115200 baud`)** để quan sát thông số AI + Nhịp tim + SpO2.
 
-### Bước 2: Cài đặt & Chạy Ứng dụng Android `FallGuard C3`
-1. Cắm điện thoại Android (đã bật **USB Debugging / Gỡ lỗi USB**) vào máy tính hoặc bật máy ảo Android Emulator.
-2. Mở Terminal tại thư mục `FallAlertApp` và chạy:
-   ```powershell
-   cd D:\Fall_Alert\Fall_Alert_Sys\FallAlertApp
-   .\gradlew.bat installDebug
-   ```
-3. Mở ứng dụng **FallGuard C3** trên điện thoại để theo dõi thông số và bấm thử nghiệm các kịch bản trên thanh Simulator.
-///
+### Bước 2: Cài đặt & Chạy Ứng dụng Android `FallGuard C3` (APK đóng gói sẵn cho OPPO Reno 6)
+* **File APK build sẵn:** [release/FallGuard_C3_OPPO_Reno6.apk](file:///d:/Fall_Alert/Fall_Alert_Sys/release/FallGuard_C3_OPPO_Reno6.apk) (~12.15 MB, `minSdk=24`, tương thích **OPPO Reno 6 / ColorOS Android 11–13 ARM64**).
+* **Cách 1 — Cài trực tiếp trên OPPO Reno 6:** Copy file `release/FallGuard_C3_OPPO_Reno6.apk` vào điện thoại → mở bằng **Trình quản lý tệp (Files)** → cho phép **"Cài đặt từ nguồn không xác định (Install from unknown sources)"** → cài đặt. Sau khi cài, vào *Cài đặt Pin / Quản lý ứng dụng* trên ColorOS để **tắt tối ưu hóa pin (Allow Background Activity)** và **bật Thông báo (Notifications)** cho `FallGuard C3` để nhận cảnh báo MQTT ổn định.
+* **Cách 2 — Cài qua ADB:**
+  ```powershell
+  adb install -r release/FallGuard_C3_OPPO_Reno6.apk
+  ```
+* **Cách 3 — Biên dịch từ mã nguồn:**
+  ```powershell
+  cd D:\Fall_Alert\Fall_Alert_Sys\FallAlertApp
+  .\gradlew.bat installDebug
+  ```
