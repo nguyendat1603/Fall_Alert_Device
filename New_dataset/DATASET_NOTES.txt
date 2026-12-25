@@ -1,0 +1,118 @@
+================================================================================
+GHI CHÚ TỔNG HỢP CÁC BỘ DỮ LIỆU TRONG THƯ MỤC New_dataset/
+Dự án: Fall_Alert_Sys (Phát hiện té ngã đeo cổ tay - ESP32 + MPU6050 + Edge Impulse)
+================================================================================
+
+Thư mục nguồn: d:\Fall_Alert\Fall_Alert_Sys\New_dataset\
+Thư mục đầu ra chuẩn hóa: d:\Fall_Alert\Fall_Alert_Sys\dataset_new\
+
+--------------------------------------------------------------------------------
+1. fall_detection.csv (Kaggle - Elderly Fall Detection IoT Dataset)
+--------------------------------------------------------------------------------
+- Nguồn: https://www.kaggle.com/datasets/ziya07/elderly-fall-detection-iot-dataset?select=fall_detection.csv
+- Kích thước tệp: 5.00 MB
+- Quy mô dữ liệu:
+  * Tổng số dòng: 25,000 dòng
+  * Số chuỗi (unique sequence_id): 500 chuỗi (mỗi chuỗi dài 50 bước thời gian - timestep)
+- Các cột (15 cột):
+  sequence_id, timestep, accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z,
+  pitch, roll, yaw, floor_vibration, room_occupancy, pressure_mat, label
+- Phân bố nhãn (10 nhãn duy nhất):
+  * Nhóm Ngã (Fall - 11,750 dòng / 235 chuỗi):
+    - fall_backward   : 2,950 dòng (59 chuỗi)
+    - fall_forward    : 2,850 dòng (57 chuỗi)
+    - fall_side_right : 2,350 dòng (47 chuỗi)
+    - fall_side_left  : 1,850 dòng (37 chuỗi)
+    - fall_slump      : 1,750 dòng (35 chuỗi)
+  * Nhóm Hoạt động thường ngày (ADL - 13,250 dòng / 265 chuỗi):
+    - sit             : 2,800 dòng (56 chuỗi)
+    - walk            : 2,700 dòng (54 chuỗi)
+    - bend            : 2,700 dòng (54 chuỗi)
+    - stand           : 2,700 dòng (54 chuỗi)
+    - lie_down        : 2,350 dòng (47 chuỗi)
+- Miền giá trị thực tế (kiểm tra bằng Python):
+  * accel_x : min = -1.0377, max = 8.3966, mean = 0.1550, std = 0.8847
+  * accel_y : min = -1.1685, max = 8.7294, mean = 0.1512, std = 0.8751
+  * accel_z : min = -1.1016, max = 8.7275, mean = 0.1496, std = 0.8718
+  * gyro_x  : min = -0.4287, max = 3.3353, mean = 0.0571, std = 0.3580
+  * gyro_y  : min = -0.4376, max = 3.3943, mean = 0.0565, std = 0.3557
+  * gyro_z  : min = -0.3850, max = 3.6748, mean = 0.0566, std = 0.3560
+  * pitch   : min = -3.5253, max = 90.0000, mean = 9.1844, std = 17.9644
+  * roll    : min = -4.1484, max = 60.0000, mean = 3.2445, std = 11.0131
+  * yaw     : min = -3.8008, max = 4.2683,  mean = 0.0161, std = 0.9940
+- LƯU Ý QUAN TRỌNG VỀ TÍNH CHẤT DỮ LIỆU:
+  * Đây là bộ dữ liệu đa phương thức (kết hợp nhà thông minh: floor_vibration,
+    room_occupancy, pressure_mat + thiết bị đeo) ở dạng TỔNG HỢP / CHUẨN HÓA
+    (synthetic/normalized).
+  * Giá trị gia tốc (accel_x, accel_y, accel_z) dao động tập trung quanh 0
+    (mean ~ 0.15 trên cả 3 trục), KHÔNG chứa thành phần gia tốc trọng trường
+    1g = 9.81 m/s² như cảm biến IMU vật lý thực tế.
+  * Cách xử lý: Tách riêng vào thư mục `dataset_new/kaggle_synthetic_ref/` chỉ
+    để tham khảo, KHÔNG trộn trực tiếp vào tập huấn luyện cảm biến MPU6050 đeo
+    cổ tay thực tế nhằm tránh sai lệch phân phối vật lý (domain shift).
+
+--------------------------------------------------------------------------------
+2. CompleteDataSet.csv (UP-Fall Detection Dataset)
+--------------------------------------------------------------------------------
+- Kích thước tệp: 78.43 MB
+- Quy mô dữ liệu: 294,678 dòng dữ liệu, 47 cột (có 2 dòng tiêu đề).
+- Các cột sử dụng cho vị trí cổ tay (Wrist):
+  * Cột 0      : TimeStamps
+  * Cột 29–31  : WristAccelerometer — x-axis (g), y-axis (g), z-axis (g)
+  * Cột 32–34  : WristAngularVelocity — x-axis (deg/s), y-axis (deg/s), z-axis (deg/s)
+  * Cột 43–46  : Subject, Activity, Trial, Tag
+- Tần số lấy mẫu gốc: ~18.4 Hz
+- Đơn vị gốc:
+  * Gia tốc (Accelerometer): g
+  * Vận tốc góc (Gyroscope): deg/s
+- Mã hoạt động (Activity ID):
+  * 1–5  : Nhóm Ngã (Fall)
+    - 1: Falling forward using hands
+    - 2: Falling forward using knees
+    - 3: Falling backwards
+    - 4: Falling sideward
+    - 5: Falling sitting in empty chair
+  * 6–11 : Nhóm Hoạt động thường ngày (ADL / Normal)
+    - 6: Walking, 7: Standing, 8: Sitting, 9: Picking up an object,
+      10: Jumping, 11: Laying
+- Tiền xử lý & chuyển đổi áp dụng:
+  * Gia tốc: chuyển từ `g` sang `m/s²` (nhân với 9.80665)
+  * Vận tốc góc: chuyển từ `deg/s` sang `rad/s` (nhân với pi / 180)
+  * Tái lấy mẫu (resample / nội suy tuyến tính) từ ~18.4 Hz lên 50 Hz (bước 20 ms).
+
+--------------------------------------------------------------------------------
+3. UMAFall_Dataset_corrected_version/ và UMAFall_Dataset/
+--------------------------------------------------------------------------------
+- UMAFall_Dataset_corrected_version/ (746 tệp CSV) — ĐƯỢC SỬ DỤNG:
+  * Đây là phiên bản hiệu chỉnh chính thức của bộ dữ liệu UMAFall (đã sửa các
+    lỗi về timestamp và đồng bộ cảm biến so với bản phát hành ban đầu).
+  * Cảm biến sử dụng: vị trí cổ tay (`WRIST` Sensor ID).
+  * Loại cảm biến (`Sensor Type`):
+    - 0 = Accelerometer (đơn vị gốc: `g`)
+    - 1 = Gyroscope (đơn vị gốc: `deg/s`)
+  * Tần số lấy mẫu gốc: ~20 Hz.
+  * Tiền xử lý & chuyển đổi áp dụng:
+    - Gia tốc: `g -> m/s²` (`* 9.80665`)
+    - Vận tốc góc: `deg/s -> rad/s` (`* pi / 180`)
+    - Tái lấy mẫu (resample) lên 50 Hz (bước 20 ms).
+- UMAFall_Dataset/ (746 tệp CSV, bản chưa hiệu chỉnh) và các tệp nén `.zip`
+  (`UMAFall_Dataset.zip` — 74.92 MB, `UMAFall_Dataset_corrected_version.zip` — 74.85 MB):
+  * Chỉ giữ làm bản sao lưu thô (raw backups), KHÔNG sử dụng cho huấn luyện.
+
+--------------------------------------------------------------------------------
+4. Tóm tắt cấu trúc đầu ra tại d:\Fall_Alert\Fall_Alert_Sys\dataset_new\
+--------------------------------------------------------------------------------
+- Định dạng tệp CSV chuẩn Edge Impulse ở tần số 50 Hz (chu kỳ 20 ms):
+  Header: timestamp,accX,accY,accZ,gyroX,gyroY,gyroZ
+  * timestamp        : Thời gian theo mili-giây (0, 20, 40, ...)
+  * accX, accY, accZ : Gia tốc 3 trục theo đơn vị m/s² (có trọng trường 1g ~ 9.81 m/s²)
+  * gyroX, gyroY, gyroZ : Vận tốc góc 3 trục theo đơn vị rad/s
+- Tổ chức thư mục đầu ra trong `dataset_new/`:
+  * Dữ liệu huấn luyện thực tế (từ UP-Fall + UMAFall_Dataset_corrected_version):
+    Đã đồng bộ đơn vị MPU6050 (m/s² và rad/s) và tần số 50 Hz, phân tách rõ
+    nhãn Ngã (fall) và Hoạt động thường ngày (normal/adl) để nạp trực tiếp vào
+    Edge Impulse huấn luyện mô hình cho ESP32 + MPU6050.
+  * `dataset_new/kaggle_synthetic_ref/`:
+    Chứa dữ liệu chuyển đổi từ `fall_detection.csv` (Kaggle) tách riêng để tham
+    khảo, không trộn lẫn với tập huấn luyện thực tế.
+================================================================================
