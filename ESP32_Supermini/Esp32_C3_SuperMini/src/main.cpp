@@ -1,12 +1,28 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
 #include "MAX30105.h"
 #include "heartRate.h"
 
 // 1. Khai báo thư viện Edge Impulse đã export cho ESP32-C3
-#include <ESP32_super_mini_inferencing.h>
+#include <FallGuard_C3_Wrist_v2_inferencing.h>
+
+// ==========================================
+// CẤU HÌNH WI-FI & MQTT (NON-BLOCKING)
+// ==========================================
+#define WIFI_SSID       "PP"
+#define WIFI_PASS       "password"
+#define MQTT_BROKER     "broker.emqx.io"
+#define MQTT_PORT       1883
+#define DEVICE_ID       "esp32_c3_wrist_01"
+
+#define TOPIC_TELEMETRY "fall_alert/c3_wrist/telemetry"
+#define TOPIC_ALERT     "fall_alert/c3_wrist/alert"
+#define TOPIC_CMD       "fall_alert/c3_wrist/cmd"
 
 // ==========================================
 // CẤU HÌNH CHÂN CHO ESP32-C3 SUPERMINI
@@ -70,9 +86,16 @@ enum AlertState {
 
 AlertState alertState = NORMAL_MONITORING;
 unsigned long fallDetectedMs = 0;
+unsigned long fallConfirmedMs = 0;
 unsigned long lastCountdownLogSec = 0;
 float pendingFallScore = 0.0f;
 float pendingMaxSmv = 0.0f;
+
+WiFiClient espClient;
+PubSubClient mqttClient(espClient);
+unsigned long lastWifiAttemptMs = 0;
+unsigned long lastMqttAttemptMs = 0;
+char mqttClientId[40];
 
 static bool lastBtnReading = HIGH;
 static bool stableBtnState = HIGH;
@@ -196,6 +219,8 @@ void updateHeartRateAndSpO2() {
     }
 }
 
+void mqttCallback(char* topic, byte* payload, unsigned int length);
+
 void setup() {
     Serial.begin(115200);
     buzzerOff(); // Tắt còi ngay lập tức khi cấp nguồn
@@ -213,9 +238,28 @@ void setup() {
     Serial.println("  ESP32-C3 SUPERMINI - FALL DETECTION & HEART MONITOR  ");
     Serial.println("========================================================");
 
-    // Khởi tạo bus I2C chung trên chân GPIO 8 (SDA) và GPIO 9 (SCL) ở tốc độ 400kHz
+    // Test nhanh còi Buzzer 200ms khi khởi động để kiểm tra phần cứng GPIO 3
+    Serial.println("🔔 Kiểm tra còi Buzzer trên GPIO 3...");
+    buzzerOn();
+    delay(200);
+    buzzerOff();
+
+    // Khởi tạo bus I2C chung trên chân GPIO 8 (SDA) và GPIO 9 (SCL)
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-    Wire.setClock(400000);
+    Wire.setClock(100000); // Bắt đầu ở 100kHz cho ổn định trên breadboard dây dài
+
+    // Quét địa chỉ I2C để chẩn đoán phần cứng (MPU6050 = 0x68, MAX30102 = 0x57)
+    Serial.print("🔍 Đang quét bus I2C (SDA=8, SCL=9): ");
+    byte foundCount = 0;
+    for (byte addr = 1; addr < 127; addr++) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() == 0) {
+            Serial.printf("[0x%02X] ", addr);
+            foundCount++;
+        }
+    }
+    if (foundCount == 0) Serial.print("Không thấy thiết bị nào!");
+    Serial.println();
 
     // 1. Khởi tạo cảm biến gia tốc & con quay MPU6050 (Địa chỉ I2C: 0x68)
     if (!mpu.begin(0x68, &Wire)) {
@@ -230,12 +274,13 @@ void setup() {
     mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
     Serial.println("✅ 1. MPU6050 (0x68) đã kết nối thành công!");
 
-    // 2. Khởi tạo cảm biến nhịp tim & SpO2 MAX30102 (Địa chỉ I2C: 0x57)
-    if (!particleSensor.begin(Wire, I2C_SPEED_FAST)) {
+    // 2. Khởi tạo cảm biến nhịp tim & SpO2 MAX30102 (Địa chỉ I2C: 0x57) - thử 400kHz trước, rớt về 100kHz nếu dây dài
+    if (!particleSensor.begin(Wire, I2C_SPEED_FAST) && !particleSensor.begin(Wire, I2C_SPEED_STANDARD)) {
         Serial.println("⚠️ CẢNH BÁO: Không tìm thấy MAX30102 (0x57)! Vui lòng kiểm tra dây nối.");
         Serial.println("   -> Hệ thống vẫn tiếp tục chạy tính năng phát hiện té ngã.");
         max30102_ready = false;
     } else {
+        Wire.setClock(100000); // Giữ 100kHz ổn định cho cả MPU6050 & MAX30102 trên breadboard
         // Cấu hình MAX30102 tối ưu cho đo nhịp tim & SpO2 đồng thời với đọc IMU
         byte ledBrightness = 60;  // Cường độ LED (0-255, 60 ~ 12mA giúp đỡ nóng và chống bão hòa)
         byte sampleAverage = 4;   // Trung bình 4 mẫu phần cứng
@@ -251,12 +296,26 @@ void setup() {
 
     Serial.printf("Kích thước cửa sổ TinyML: %d phần tử (Tần số: %d Hz)\n", 
                   EI_CLASSIFIER_DSP_INPUT_FRAME_SIZE, FREQUENCY_HZ);
+
+    // 3. Khởi tạo Wi-Fi & MQTT (Non-blocking, không làm gián đoạn cảm biến nếu mất mạng)
+    snprintf(mqttClientId, sizeof(mqttClientId), "%s_%06lx",
+             DEVICE_ID, (unsigned long)(ESP.getEfuseMac() & 0xFFFFFF));
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    lastWifiAttemptMs = millis();
+
+    mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+    mqttClient.setCallback(mqttCallback);
+    mqttClient.setBufferSize(512);
+    Serial.printf("🌐 Wi-Fi STA đang kết nối SSID '%s' -> MQTT %s:%d\n",
+                  WIFI_SSID, MQTT_BROKER, MQTT_PORT);
     Serial.println("========================================================\n");
 }
 
 // USB CDC protocol. Report the active settings with each inference window.
-static int aiPercent = 75;
-static float impactLimit = 16.0f;
+static int aiPercent = 80;
+static float impactLimit = 24.5f; // Ngưỡng va chạm chuẩn người thật (~2.5g = 24.5 m/s^2, theo Bourke/Kangas & UP-Fall Wrist)
 static bool buzzerEnabled = true;
 static bool testRequested = false;
 
@@ -280,7 +339,7 @@ static void readCommands() {
             else if (strcmp(command, "FG BUZZER 1") == 0) buzzerEnabled = true;
             else if (sscanf(command, "FG AI %d %c", &value, &extra) == 1 && value >= 50 && value <= 100)
                 aiPercent = value;
-            else if (sscanf(command, "FG SMV %d %c", &value, &extra) == 1 && value >= 120 && value <= 220)
+            else if (sscanf(command, "FG SMV %d %c", &value, &extra) == 1 && value >= 120 && value <= 350)
                 impactLimit = value / 10.0f;
         }
         length = 0;
@@ -288,38 +347,114 @@ static void readCommands() {
 }
 
 
-void sendFallAlertToPhone(float fallScore, float maxSmv) {
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+    if (strcmp(topic, TOPIC_CMD) != 0) return;
+
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, payload, length);
+    if (err) {
+        Serial.printf("[MQTT] Lỗi parse JSON lệnh (%s)\n", err.c_str());
+        return;
+    }
+
+    const char* cmd = doc["cmd"] | "";
+    if (strcmp(cmd, "MUTE_BUZZER") == 0) {
+        buzzerOff();
+        if (alertState == FALL_CONFIRMED || alertState == FALL_PENDING) {
+            alertState = NORMAL_MONITORING;
+        }
+        Serial.println("[MQTT] Nhận lệnh MUTE_BUZZER -> Đã tắt còi và trở về NORMAL_MONITORING");
+    } else if (strcmp(cmd, "TEST_BUZZER") == 0) {
+        Serial.println("[MQTT] Nhận lệnh TEST_BUZZER -> Bíp kiểm tra 3 lần");
+        for (int i = 0; i < 3; i++) {
+            buzzerOn();
+            delay(100);
+            buzzerOff();
+            delay(100);
+        }
+    } else if (strcmp(cmd, "SET_CONFIG") == 0) {
+        if (doc["smv_threshold"].is<float>() || doc["smv_threshold"].is<int>()) {
+            float newThreshold = doc["smv_threshold"].as<float>();
+            if (newThreshold >= 5.0f && newThreshold <= 50.0f) {
+                impactLimit = newThreshold;
+                Serial.printf("[MQTT] Nhận lệnh SET_CONFIG -> Cập nhật smv_threshold = %.2f m/s2\n", impactLimit);
+            }
+        }
+    }
+}
+
+void ensureWifiAndMqtt() {
+    unsigned long now = millis();
+
+    if (WiFi.status() != WL_CONNECTED) {
+        if (now - lastWifiAttemptMs >= 10000UL) {
+            lastWifiAttemptMs = now;
+            WiFi.begin(WIFI_SSID, WIFI_PASS);
+        }
+        return;
+    }
+
+    if (!mqttClient.connected()) {
+        if (now - lastMqttAttemptMs >= 5000UL) {
+            lastMqttAttemptMs = now;
+            if (mqttClient.connect(mqttClientId)) {
+                mqttClient.subscribe(TOPIC_CMD);
+                Serial.printf("✅ [MQTT] Đã kết nối %s:%d (Client: %s)\n",
+                              MQTT_BROKER, MQTT_PORT, mqttClientId);
+            }
+        }
+        return;
+    }
+
+    mqttClient.loop();
+}
+
+void publishPayloadJson(const char* topic,
+                        bool fallDetected,
+                        float fallScore,
+                        float maxSmv,
+                        bool buzzerActive,
+                        bool elderlyMuted,
+                        const char* statusStr) {
     bool worn = max30102_ready && fingerDetected;
     int hr = worn ? beatAvg : 0;
     int spo2 = worn ? spo2Value : 0;
 
-    char jsonPayload[256];
-    snprintf(jsonPayload, sizeof(jsonPayload),
-             "{\"event\":\"FALL_CONFIRMED\",\"fall_prob\":%.1f,\"impact_smv\":%.2f,"
-             "\"heart_rate\":%d,\"spo2\":%d,\"worn\":%s,\"timestamp_ms\":%lu}",
-             fallScore * 100.0f, maxSmv, hr, spo2, worn ? "true" : "false", millis());
+    JsonDocument doc;
+    doc["device_id"] = DEVICE_ID;
+    doc["fall_detected"] = fallDetected;
+    doc["fall_score_pct"] = roundf(fallScore * 1000.0f) / 10.0f;
+    doc["max_smv_ms2"] = roundf(maxSmv * 100.0f) / 100.0f;
+    doc["heart_rate_bpm"] = hr;
+    doc["spo2_pct"] = spo2;
+    doc["worn"] = worn;
+    doc["buzzer_active"] = buzzerActive;
+    doc["elderly_muted"] = elderlyMuted;
+    doc["status"] = statusStr;
 
-    Serial.println("\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    Serial.println(">>> HẾT 30 GIÂY - XÁC NHẬN TÉ NGÃ! GỬI CẢNH BÁO VỀ ĐIỆN THOẠI <<<");
-    Serial.print("MQTT/BLE_PAYLOAD: ");
-    Serial.println(jsonPayload);
-    Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n");
+    char jsonPayload[320];
+    size_t len = serializeJson(doc, jsonPayload, sizeof(jsonPayload));
 
-    // TODO: Gửi jsonPayload qua MQTT hoặc BLE tới ứng dụng điện thoại
-
-    // Hú còi cảnh báo khẩn cấp (3 hồi dài)
-    for (int i = 0; buzzerEnabled && i < 3; i++) {
-        buzzerOn();
-        delay(300);
-        buzzerOff();
-        delay(150);
+    if (mqttClient.connected() && len > 0) {
+        bool ok = mqttClient.publish(topic, (const uint8_t*)jsonPayload, len, false);
+        Serial.printf("[MQTT %s] %s -> %s\n", ok ? "OK" : "FAIL", topic, jsonPayload);
     }
 }
 
+void sendFallAlertToPhone(float fallScore, float maxSmv) {
+    Serial.println("\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+    Serial.println(">>> HẾT 30 GIÂY - XÁC NHẬN TÉ NGÃ! GỬI CẢNH BÁO VỀ ĐIỆN THOẠI <<<");
+    Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n");
+
+    publishPayloadJson(TOPIC_ALERT, true, fallScore, maxSmv, buzzerEnabled, false, "FALL_CONFIRMED");
+    publishPayloadJson(TOPIC_TELEMETRY, true, fallScore, maxSmv, buzzerEnabled, false, "FALL_CONFIRMED");
+}
+
 void loop() {
-    // Xử lý trạng thái đếm ngược 30 giây chờ người dùng hủy báo động giả
+    // PHA 1: Xử lý trạng thái đếm ngược 30 giây chờ người dùng hủy báo động giả
     if (alertState == FALL_PENDING) {
         readCommands();
+        ensureWifiAndMqtt();
         updateHeartRateAndSpO2();
 
         // 1. Nếu người dùng nhấn nút GPIO 4 -> Hủy báo động giả ngay lập tức
@@ -332,12 +467,12 @@ void loop() {
 
         unsigned long elapsed = millis() - fallDetectedMs;
 
-        // 2. Hết 30 giây mà không nhấn nút -> Xác nhận té ngã và gửi cảnh báo về điện thoại
+        // 2. Hết 30 giây mà không nhấn nút -> Chuyển sang Pha 2 (FALL_CONFIRMED) và gửi cảnh báo
         if (elapsed >= FALL_COUNTDOWN_MS) {
-            buzzerOff();
             alertState = FALL_CONFIRMED;
+            fallConfirmedMs = millis();
+            resetCancelButtonState();
             sendFallAlertToPhone(pendingFallScore, pendingMaxSmv);
-            alertState = NORMAL_MONITORING;
             return;
         }
 
@@ -361,7 +496,38 @@ void loop() {
         return;
     }
 
-    float max_smv = 0.0; // Lưu đỉnh gia tốc va chạm lớn nhất (Signal Magnitude Vector) trong 2 giây
+    // PHA 2: Đã xác nhận té ngã - Kêu còi khẩn cấp liên tục & chờ tắt từ App hoặc nút GPIO 4
+    if (alertState == FALL_CONFIRMED) {
+        readCommands();
+        ensureWifiAndMqtt();
+        updateHeartRateAndSpO2();
+
+        // Nếu người già tự nhấn nút GPIO 4 trong lúc còi đang hú -> Tắt còi nhưng vẫn báo xác nhận té ngã
+        if (isCancelButtonPressed()) {
+            buzzerOff();
+            publishPayloadJson(TOPIC_ALERT, true, pendingFallScore, pendingMaxSmv,
+                               false, true, "ELDERLY_MUTED_AFTER_FALL");
+            Serial.println("Người già đã tự bấm ngắt còi nhưng vẫn xác nhận té ngã!");
+            alertState = NORMAL_MONITORING;
+            return;
+        }
+
+        // Kêu còi khẩn cấp liên tục (250ms ON / 250ms OFF)
+        unsigned long alarmPhase = (millis() - fallConfirmedMs) % 500UL;
+        if (buzzerEnabled && alarmPhase < 250UL) {
+            buzzerOn();
+        } else {
+            buzzerOff();
+        }
+
+        delay(5);
+        return;
+    }
+
+    float max_smv = 0.0f;    // Đỉnh gia tốc va chạm lớn nhất (SMV) trong 2 giây
+    float min_smv = 999.0f;  // Đáy gia tốc nhỏ nhất (Pha rơi tự do / mất trọng lượng)
+    float max_gyro = 0.0f;   // Đỉnh vận tốc góc tổng hợp (rad/s) trong 2 giây
+    size_t impact_idx = 0;   // Chỉ số mẫu (0..99) tại thời điểm đạt đỉnh va chạm max_smv
 
     // 1. Thu thập đủ 1 cửa sổ 2 giây dữ liệu 6 trục từ MPU6050 (50Hz = 20ms/mẫu)
     //    Đồng thời đọc liên tục bộ đệm FIFO của MAX30102 trong thời gian rảnh mỗi chu kỳ 20ms
@@ -374,27 +540,43 @@ void loop() {
         float ax = a.acceleration.x;
         float ay = a.acceleration.y;
         float az = a.acceleration.z;
+        float gx = g.gyro.x;
+        float gy = g.gyro.y;
+        float gz = g.gyro.z;
 
         // Tính tổng hợp lực gia tốc SMV = sqrt(ax^2 + ay^2 + az^2)
-        float smv = sqrt(ax * ax + ay * ay + az * az);
+        float smv = sqrtf(ax * ax + ay * ay + az * az);
         if (smv > max_smv) {
             max_smv = smv;
+            impact_idx = ix / 6;
+        }
+        if (smv < min_smv) {
+            min_smv = smv;
+        }
+
+        // Tính vận tốc góc tổng hợp Gyro = sqrt(gx^2 + gy^2 + gz^2) (rad/s)
+        float gyro_mag = sqrtf(gx * gx + gy * gy + gz * gz);
+        if (gyro_mag > max_gyro) {
+            max_gyro = gyro_mag;
         }
 
         // Lưu theo đúng thứ tự 6 trục: accX, accY, accZ, gyroX, gyroY, gyroZ
         features[ix + 0] = ax;
         features[ix + 1] = ay;
         features[ix + 2] = az;
-        features[ix + 3] = g.gyro.x;
-        features[ix + 4] = g.gyro.y;
-        features[ix + 5] = g.gyro.z;
+        features[ix + 3] = gx;
+        features[ix + 4] = gy;
+        features[ix + 5] = gz;
 
         // Đọc dữ liệu nhịp tim & SpO2 từ FIFO của MAX30102
         updateHeartRateAndSpO2();
 
-        // Giữ nhịp lấy mẫu chuẩn 50Hz (trong lúc đợi cũng tranh thủ quét FIFO MAX30102)
+        // Giữ nhịp lấy mẫu chuẩn 50Hz (trong lúc đợi cũng tranh thủ quét FIFO MAX30102 & MQTT loop)
         while (millis() < next_tick) {
             updateHeartRateAndSpO2();
+            if (mqttClient.connected()) {
+                mqttClient.loop();
+            }
             delay(1);
         }
     }
@@ -427,9 +609,27 @@ void loop() {
         }
     }
 
-    // 5. THUẬT TOÁN KẾT HỢP (AI + XUNG LỰC VA CHẠM > 16.0 m/s^2)
+    // 5. THUẬT TOÁN HYBRID 4 PHA (Free-Fall + Impact + Gyro Rotation + Post-Fall Stillness + TinyML)
     readCommands();
-    bool is_real_fall = (fall_score >= aiPercent / 100.0f) && (max_smv > impactLimit);
+    const size_t total_samples = EI_CLASSIFIER_DSP_INPUT_FRAME_SIZE / 6;
+    float post_gyro_avg = 0.0f;
+    size_t post_count = 0;
+    for (size_t s = impact_idx + 5; s < total_samples; s++) {
+        size_t base = s * 6;
+        float pg = sqrtf(features[base + 3] * features[base + 3] +
+                         features[base + 4] * features[base + 4] +
+                         features[base + 5] * features[base + 5]);
+        post_gyro_avg += pg;
+        post_count++;
+    }
+    if (post_count > 0) {
+        post_gyro_avg /= (float)post_count;
+    }
+    // Nếu đỉnh va chạm ở cuối cửa sổ (<10 mẫu sau va chạm), bỏ qua kiểm tra bất động để tránh bỏ sót ngã
+    bool post_still_ok = (post_count < 10) || (post_gyro_avg < 2.0f);
+
+    bool is_real_fall = (max_smv > impactLimit) && (max_gyro > 2.8f) && post_still_ok &&
+                        ((fall_score >= aiPercent / 100.0f) || (min_smv < 7.0f && max_smv > 28.0f));
     bool worn = max30102_ready && fingerDetected;
     Serial.printf("FG1,%.3f,%.3f,%d,%d,%d,%d,%.1f,%d,%d,%d\n",
                   fall_score * 100.0f, max_smv, worn ? beatAvg : 0, worn ? spo2Value : 0,
@@ -441,23 +641,25 @@ void loop() {
         buzzerOff();
     }
 
-    // 6. Hiển thị đồng thời Trạng thái Té Ngã + Nhịp Tim + SpO2 lên Serial Monitor
+    // 6. Hiển thị đồng thời 4 chỉ số 4-Pha + Trạng thái Té Ngã + Nhịp Tim + SpO2 lên Serial Monitor
     if (!max30102_ready) {
-        Serial.printf("[AI] ADL: %5.1f%% | FALL: %5.1f%% | Lực: %4.1f m/s2 | [MAX30102: Chưa kết nối] -> %s\n",
-                      adl_score * 100.0, fall_score * 100.0, max_smv,
+        Serial.printf("[4-PHA] min_smv: %4.1f | max_smv: %4.1f m/s2 | max_gyro: %4.2f rad/s | post_gyro: %4.2f | fall_score: %5.1f%% (ADL: %5.1f%%) | [MAX30102: Chưa kết nối] -> %s\n",
+                      min_smv, max_smv, max_gyro, post_gyro_avg, fall_score * 100.0f, adl_score * 100.0f,
                       is_real_fall ? "🚨 TÉ NGÃ THẬT!" : "Bình thường");
     } else if (!fingerDetected) {
-        Serial.printf("[AI] ADL: %5.1f%% | FALL: %5.1f%% | Lực: %4.1f m/s2 | ❤️ Chưa đặt tay lên cảm biến -> %s\n",
-                      adl_score * 100.0, fall_score * 100.0, max_smv,
+        Serial.printf("[4-PHA] min_smv: %4.1f | max_smv: %4.1f m/s2 | max_gyro: %4.2f rad/s | post_gyro: %4.2f | fall_score: %5.1f%% (ADL: %5.1f%%) | ❤️ Chưa đặt tay lên cảm biến -> %s\n",
+                      min_smv, max_smv, max_gyro, post_gyro_avg, fall_score * 100.0f, adl_score * 100.0f,
                       is_real_fall ? "🚨 TÉ NGÃ THẬT!" : "Bình thường");
     } else {
-        Serial.printf("[AI] ADL: %5.1f%% | FALL: %5.1f%% | Lực: %4.1f m/s2 | ❤️ HR: %3d BPM | 🩸 SpO2: %2d%% -> %s\n",
-                      adl_score * 100.0, fall_score * 100.0, max_smv,
+        Serial.printf("[4-PHA] min_smv: %4.1f | max_smv: %4.1f m/s2 | max_gyro: %4.2f rad/s | post_gyro: %4.2f | fall_score: %5.1f%% (ADL: %5.1f%%) | ❤️ HR: %3d BPM | 🩸 SpO2: %2d%% -> %s\n",
+                      min_smv, max_smv, max_gyro, post_gyro_avg, fall_score * 100.0f, adl_score * 100.0f,
                       beatAvg, spo2Value,
                       is_real_fall ? "🚨 TÉ NGÃ THẬT!" : "Bình thường");
     }
 
-    // 7. KÍCH HOẠT ĐẾM NGƯỢC 30 GIÂY (FALL_PENDING): Cho phép nhấn nút GPIO 4 để hủy báo động giả
+    ensureWifiAndMqtt();
+
+    // 7. KÍCH HOẠT ĐẾM NGƯỢC 30 GIÂY (FALL_PENDING) hoặc gửi Telemetry định kỳ mỗi 2 giây
     if (is_real_fall) {
         Serial.println("\n***************************************************");
         Serial.println(">>> CẢNH BÁO: PHÁT HIỆN VA CHẠM & TÉ NGÃ ĐEO TAY! <<<");
@@ -473,5 +675,10 @@ void loop() {
         pendingFallScore = fall_score;
         pendingMaxSmv = max_smv;
         resetCancelButtonState();
+    } else {
+        bool vitalWarning = worn && ((beatAvg > 0 && (beatAvg > 120 || beatAvg < 55)) ||
+                                     (spo2Value > 0 && spo2Value < 93));
+        publishPayloadJson(TOPIC_TELEMETRY, false, fall_score, max_smv,
+                           false, false, vitalWarning ? "VITAL_WARNING" : "SAFE");
     }
 }
