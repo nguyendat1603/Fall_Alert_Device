@@ -44,33 +44,6 @@ globalThis.tailwind.config = {
         'light-on-surface-variant': '#44474C',
         'light-outline': '#75777C',
         'light-outline-variant': '#C5C6CC',
-        'dark-primary': '#BDC7D9',
-        'dark-on-primary': '#27313F',
-        'dark-primary-container': '#1F2937',
-        'dark-on-primary-container': '#E5E7EB',
-        'dark-secondary': '#68DBA9',
-        'dark-on-secondary': '#003825',
-        'dark-secondary-container': '#25A475',
-        'dark-on-secondary-container': '#002114',
-        'dark-tertiary': '#DBC3A4',
-        'dark-on-tertiary': '#3D2E18',
-        'dark-error': '#FFB4AB',
-        'dark-on-error': '#690005',
-        'dark-error-container': '#93000A',
-        'dark-on-error-container': '#FFDAD6',
-        'dark-background': '#131314',
-        'dark-on-background': '#E4E2E3',
-        'dark-surface': '#131314',
-        'dark-surface-container-lowest': '#0E0E0F',
-        'dark-surface-container-low': '#1B1B1D',
-        'dark-surface-container': '#1F1F21',
-        'dark-surface-container-high': '#2A2A2B',
-        'dark-surface-container-highest': '#353536',
-        'dark-on-surface': '#E4E2E3',
-        'dark-surface-variant': '#44474C',
-        'dark-on-surface-variant': '#C5C6CC',
-        'dark-outline': '#8F9196',
-        'dark-outline-variant': '#44474C',
       },
       borderRadius: {
         'sm': '8px',
@@ -110,59 +83,55 @@ globalThis.tailwind.config = {
         'mono-metric': ['26px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '600' }],
         'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
       },
-      transitionDuration: {
-        'state-change': '120ms',
-        'surface-enter': '220ms',
-      },
-      transitionDelay: {
-        'state-change': '0ms',
-        'surface-enter': '0ms',
-      },
-      transitionTimingFunction: {
-        'state-change': 'ease-out',
-        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
-      },
     },
   },
 };
 if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 </script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
   <style>
-    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
-      display: inline-block;
-      width: 1em;
-      height: 1em;
-      line-height: 1 !important;
-      box-sizing: content-box;
-      overflow: hidden;
-      white-space: nowrap;
-      direction: ltr;
-      vertical-align: middle;
-    }
     [hidden] { display: none !important; }
+    .fa-border-t { border-top: 1px solid #E2E8F0; }
+    .fa-border-l { border-left: 1px solid #E2E8F0; }
+    .fa-hero-img { width: 72px; height: 72px; object-fit: contain; }
+    .fa-orb-sm { width: 34px; height: 34px; border-radius: 12px; }
+    .fa-orb-md { width: 40px; height: 40px; border-radius: 14px; }
   </style>
 </head>
-<body class="bg-light-surface text-light-on-surface font-body antialiased">
-  <div class="min-h-[884px] flex flex-col justify-between bg-light-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+<body class="porcelain-bg font-body antialiased">
+  <div class="min-h-[884px] flex flex-col justify-between porcelain-bg" data-stitch-vh="min-h-[884px]===min-h-screen">
     <!-- Top App Bar -->
-    <header class="sticky top-0 z-20 bg-light-surface/95 border-b border-light-outline-variant px-page-margin py-gutter-md">
+    <header class="sticky top-0 z-20 glass-bar-3d px-page-margin py-gutter-md">
       <div class="flex items-center justify-between gap-gutter-sm">
         <div class="flex items-center gap-gutter-sm">
-          <div class="w-9 h-9 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">health_and_safety</span>
+          <div class="icon-orb-3d icon-orb-slate w-9 h-9" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <defs>
+                <linearGradient id="brand-shield-grad" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#2DD4BF"/>
+                  <stop offset="55%" stop-color="#0D9488"/>
+                  <stop offset="100%" stop-color="#0F766E"/>
+                </linearGradient>
+                <linearGradient id="brand-sheen" x1="6" y1="3" x2="14" y2="14" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+                  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path d="M12 2.5L4.5 5.6V11.3C4.5 16.2 7.7 20.6 12 22C16.3 20.6 19.5 16.2 19.5 11.3V5.6L12 2.5Z" fill="url(#brand-shield-grad)"/>
+              <path d="M12 2.5L4.5 5.6V11.3C4.5 13.4 5.1 15.4 6.2 17.1C8.3 11.8 11.5 7.4 17.5 5.1L12 2.5Z" fill="url(#brand-sheen)"/>
+              <path d="M7.5 12.2H9.8L11.1 9.2L13 15L14.4 12.2H16.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
           </div>
           <div class="flex flex-col">
-            <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">FallAlert</span>
-            <span class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">Đang đeo tay · 13:25</span>
+            <span class="font-headline text-title-md text-slate-main" data-design-text-token="title-md">FallAlert</span>
+            <span data-ui="header-sub" class="font-label text-label-sm text-slate-subtle tabular-nums" data-design-text-token="label-sm">Đang đeo tay · 13:25</span>
           </div>
         </div>
 
-        <!-- COMPONENT: badge-success -->
-        <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs rounded-full bg-success-container text-on-success-container px-gutter-md py-gutter-xs shrink-0">
-          <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
-          <span class="font-label text-label-sm" data-design-text-token="label-sm">ESP32-C3 Online</span>
+        <span data-ui="conn-pill" role="button" tabindex="0" class="pill-3d pill-3d-safe px-gutter-md py-gutter-xs shrink-0">
+          <span data-ui="conn-dot" class="w-2 h-2 rounded-full bg-success radar-ping-3d" aria-hidden="true"></span>
+          <span data-ui="conn-spinner" class="spinner-3d" hidden aria-hidden="true"></span>
+          <span data-ui="conn-label" class="font-label text-label-sm" data-design-text-token="label-sm">ESP32-C3 Online</span>
         </span>
       </div>
     </header>
@@ -171,27 +140,63 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     <main class="flex-1 px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
       <!-- Hero Safety Status Card -->
       <section aria-label="Trạng thái an toàn hiện tại">
-        <!-- COMPONENT: card-elevated -->
-        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="w-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg shadow-[0_4px_16px_rgba(10,20,34,0.06)] flex flex-col gap-gutter-md">
+        <article data-ui="hero-card" class="w-full card-3d-hero hero-safe p-gutter-lg flex flex-col gap-gutter-md">
           <header class="flex items-start justify-between gap-gutter-sm">
-            <div class="flex items-center gap-gutter-sm">
-              <span class="material-symbols-outlined text-[24px] text-light-secondary shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">verified_user</span>
-              <h1 class="font-display text-display-lg-mobile text-light-on-surface text-balance" data-design-text-token="display-lg-mobile">An toàn</h1>
+            <div class="flex items-center gap-gutter-md">
+              <div class="hero-img-3d">
+                <img data-ui="hero-3d-img" src="icons3d/shield_safe.png" alt="Biểu tượng trạng thái an toàn" class="fa-hero-img">
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-sm text-slate-subtle">Giám sát cổ tay</span>
+                <h1 data-ui="hero-title" class="font-display text-display-lg-mobile text-slate-main text-balance" data-design-text-token="display-lg-mobile">An toàn</h1>
+              </div>
             </div>
-            <span class="inline-flex items-center rounded-full bg-success-container text-on-success-container px-gutter-md py-gutter-xs font-label text-label-sm shrink-0" data-design-text-token="label-sm">Bình thường</span>
+            <span data-ui="hero-badge" class="pill-3d pill-3d-safe px-gutter-md py-gutter-xs font-label text-label-sm shrink-0" data-design-text-token="label-sm">Bình thường</span>
           </header>
 
           <div class="flex flex-col gap-gutter-xs">
-            <p class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Hoạt động cổ tay vừa ghi nhận</p>
-            <p class="font-body text-body-lg text-light-on-surface text-pretty" data-design-text-token="body-lg">Đứng lên ngồi xuống nhẹ nhàng, không có dấu hiệu va chạm.</p>
+            <p class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">Hoạt động cổ tay vừa ghi nhận</p>
+            <p data-ui="hero-desc" class="font-body text-body-lg text-slate-main text-pretty" data-design-text-token="body-lg">Đứng lên ngồi xuống nhẹ nhàng, không có dấu hiệu va chạm.</p>
           </div>
 
-          <footer class="pt-gutter-md border-t border-light-outline-variant flex items-center justify-between gap-gutter-sm">
-            <span class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">Cập nhật: 13:25:17</span>
-            <!-- COMPONENT: button-secondary -->
-            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface px-gutter-md py-gutter-xs font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary">
-              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications_off</span>
-              <span data-design-text-token="label-sm">Còi C3: TẮT</span>
+          <!-- Pre-styled 3D Emergency Action Buttons (shown dynamically when alert active) -->
+          <div data-ui="alarm-actions" class="flex flex-col gap-gutter-sm" hidden>
+            <button type="button" data-ui="cancel-btn" class="btn-3d btn-3d-teal w-full py-gutter-md px-gutter-lg font-label text-label-lg">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="btn-cancel-g" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#FFFFFF"/>
+                    <stop offset="100%" stop-color="#CCFBF1"/>
+                  </linearGradient>
+                </defs>
+                <circle cx="12" cy="12" r="9.5" fill="url(#btn-cancel-g)" fill-opacity="0.22" stroke="#FFFFFF" stroke-width="1.8"/>
+                <path d="M8.5 12.2L10.8 14.5L15.8 9.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span data-ui="cancel-label">Tôi ổn · Hủy</span>
+            </button>
+            <button type="button" data-ui="sos-btn" class="btn-3d btn-3d-danger w-full py-gutter-md px-gutter-lg font-label text-label-lg">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M6.6 10.8C8.1 13.7 10.3 15.9 13.2 17.4L15.4 15.2C15.7 14.9 16.1 14.8 16.5 14.9C17.7 15.3 19 15.5 20.3 15.5C20.9 15.5 21.4 16 21.4 16.6V20.1C21.4 20.7 20.9 21.2 20.3 21.2C10.9 21.2 3.3 13.6 3.3 4.2C3.3 3.6 3.8 3.1 4.4 3.1H7.9C8.5 3.1 9 3.6 9 4.2C9 5.5 9.2 6.8 9.6 8C9.7 8.4 9.6 8.8 9.3 9.1L6.6 10.8Z" fill="#FFFFFF"/>
+              </svg>
+              <span data-ui="sos-label">Gọi khẩn cấp</span>
+            </button>
+          </div>
+
+          <footer class="pt-gutter-md fa-border-t flex items-center justify-between gap-gutter-sm">
+            <span data-ui="hero-updated" class="font-label text-label-sm text-slate-subtle tabular-nums" data-design-text-token="label-sm">Cập nhật: 13:25:17</span>
+            <button type="button" data-ui="buzzer-btn" class="btn-3d btn-3d-neutral px-gutter-md py-gutter-xs font-label text-label-sm">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="spk-3d-grad" x1="3" y1="5" x2="17" y2="19" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#334155"/>
+                    <stop offset="100%" stop-color="#0F172A"/>
+                  </linearGradient>
+                </defs>
+                <path d="M4 9.5H7.8L13 5V19L7.8 14.5H4C3.4 14.5 3 14.1 3 13.5V10.5C3 9.9 3.4 9.5 4 9.5Z" fill="url(#spk-3d-grad)"/>
+                <path d="M16.2 8.8C17.3 9.8 17.9 10.9 17.9 12C17.9 13.1 17.3 14.2 16.2 15.2" stroke="#0D9488" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M18.8 6.4C20.5 7.9 21.4 9.8 21.4 12C21.4 14.2 20.5 16.1 18.8 17.6" stroke="#14B8A6" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+              <span data-ui="buzzer-label" data-design-text-token="label-sm">Còi C3: TẮT</span>
             </button>
           </footer>
         </article>
@@ -200,24 +205,33 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- 2-Tier Guardrail Summary -->
       <section aria-label="Bộ lọc cảnh báo 2 tầng" class="flex flex-col gap-gutter-sm">
         <div class="flex items-center justify-between gap-gutter-sm">
-          <h2 class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Bộ lọc 2 tầng</h2>
-          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Ngưỡng kích hoạt kép</span>
+          <h2 class="font-headline text-title-md text-slate-main" data-design-text-token="title-md">Bộ lọc 2 tầng</h2>
+          <span class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">Ngưỡng kích hoạt kép</span>
         </div>
 
-        <!-- COMPONENT: card-interactive-2 -->
-        <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="w-full rounded-lg bg-light-surface-container-low border border-light-outline-variant p-gutter-md grid grid-cols-2 gap-gutter-md transition-colors duration-state-change ease-state-change hover:bg-light-surface-container cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary">
+        <div role="button" tabindex="0" data-ui="guardrail-card" class="w-full card-3d card-3d-interactive p-gutter-md grid grid-cols-2 gap-gutter-md">
           <div class="flex items-center gap-gutter-sm">
-            <span class="material-symbols-outlined text-[18px] text-light-secondary shrink-0" aria-hidden="true">check_circle</span>
+            <span data-ui="ai-rule-icon" class="icon-orb-3d icon-orb-teal fa-orb-sm text-teal-accent" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2.5L4.5 5.6V11.3C4.5 16.2 7.7 20.6 12 22C16.3 20.6 19.5 16.2 19.5 11.3V5.6L12 2.5Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"/>
+                <path d="M9 12.2L11.1 14.3L15.4 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
             <div class="flex flex-col">
-              <span class="font-label text-label-sm text-light-on-surface" data-design-text-token="label-sm">1. AI Fall ≥ 75%</span>
-              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Chưa vượt (4.6%)</span>
+              <span data-ui="ai-rule-label" class="font-label text-label-sm text-slate-main" data-design-text-token="label-sm">1. AI Fall ≥ 75%</span>
+              <span data-ui="ai-rule-val" class="font-mono text-mono-sm text-slate-muted tabular-nums" data-design-text-token="mono-sm">Chưa vượt (4.6%)</span>
             </div>
           </div>
-          <div class="flex items-center gap-gutter-sm border-l border-light-outline-variant pl-gutter-md">
-            <span class="material-symbols-outlined text-[18px] text-light-secondary shrink-0" aria-hidden="true">check_circle</span>
+          <div class="flex items-center gap-gutter-sm fa-border-l pl-gutter-md">
+            <span data-ui="smv-rule-icon" class="icon-orb-3d icon-orb-teal fa-orb-sm text-teal-accent" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"/>
+                <path d="M8.5 12.3L10.8 14.6L15.6 9.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
             <div class="flex flex-col">
-              <span class="font-label text-label-sm text-light-on-surface" data-design-text-token="label-sm">2. SMV &gt; 16.0</span>
-              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Chưa vượt (11.9)</span>
+              <span data-ui="smv-rule-label" class="font-label text-label-sm text-slate-main" data-design-text-token="label-sm">2. SMV &gt; 16.0</span>
+              <span data-ui="smv-rule-val" class="font-mono text-mono-sm text-slate-muted tabular-nums" data-design-text-token="mono-sm">Chưa vượt (11.9)</span>
             </div>
           </div>
         </div>
@@ -226,77 +240,124 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- Vitals & Kinematics Bento -->
       <section aria-label="Chỉ số sức khỏe và cảm biến" class="flex flex-col gap-gutter-md">
         <div class="flex items-center justify-between gap-gutter-sm">
-          <h2 class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Sinh hiệu &amp; Cảm biến</h2>
-          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Theo thời gian thực</span>
+          <h2 class="font-headline text-title-md text-slate-main" data-design-text-token="title-md">Sinh hiệu &amp; Cảm biến</h2>
+          <span class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">Theo thời gian thực</span>
         </div>
 
         <!-- 2-Column Vital Signs Row -->
         <div class="grid grid-cols-2 gap-gutter-md items-stretch">
-          <!-- COMPONENT: card-outlined -->
-          <article data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <!-- Heart Rate Card -->
+          <article class="h-full card-3d p-gutter-lg flex flex-col justify-between gap-gutter-md">
             <header class="flex items-center justify-between gap-gutter-xs">
-              <h3 class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Nhịp tim</h3>
-              <span class="material-symbols-outlined text-[18px] text-light-error shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">favorite</span>
+              <h3 class="font-label text-label-sm text-slate-muted" data-design-text-token="label-sm">Nhịp tim</h3>
+              <span class="icon-orb-3d icon-orb-danger fa-orb-sm" aria-hidden="true">
+                <svg class="heartbeat-3d" width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <defs>
+                    <radialGradient id="heart-3d-grad" cx="35%" cy="28%" r="72%">
+                      <stop offset="0%" stop-color="#FB7185"/>
+                      <stop offset="55%" stop-color="#E11D48"/>
+                      <stop offset="100%" stop-color="#9F1239"/>
+                    </radialGradient>
+                  </defs>
+                  <path d="M12 20.6C12 20.6 4 15.2 4 9.5C4 6.7 6.2 4.5 8.8 4.5C10.3 4.5 11.4 5.2 12 6.2C12.6 5.2 13.7 4.5 15.2 4.5C17.8 4.5 20 6.7 20 9.5C20 15.2 12 20.6 12 20.6Z" fill="url(#heart-3d-grad)"/>
+                  <ellipse cx="8.2" cy="8.1" rx="1.9" ry="1.1" transform="rotate(-25 8.2 8.1)" fill="#FFFFFF" fill-opacity="0.5"/>
+                </svg>
+              </span>
             </header>
             <div class="flex flex-col gap-gutter-xs">
               <div class="flex items-baseline gap-gutter-xs">
-                <span class="font-mono text-mono-metric text-light-on-surface tabular-nums" data-design-text-token="mono-metric">86</span>
-                <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">BPM</span>
+                <span data-ui="hr-val" class="font-mono text-mono-metric text-slate-main tabular-nums" data-design-text-token="mono-metric">86</span>
+                <span class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">BPM</span>
               </div>
-              <span class="font-label text-label-sm text-light-secondary" data-design-text-token="label-sm">Bình thường</span>
+              <span data-ui="hr-status" class="font-label text-label-sm text-teal-accent" data-design-text-token="label-sm">Bình thường</span>
             </div>
           </article>
 
-          <!-- COMPONENT: card-outlined -->
-          <article data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <!-- SpO2 Card -->
+          <article class="h-full card-3d p-gutter-lg flex flex-col justify-between gap-gutter-md">
             <header class="flex items-center justify-between gap-gutter-xs">
-              <h3 class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Oxy SpO2</h3>
-              <span class="material-symbols-outlined text-[18px] text-light-secondary shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">water_drop</span>
+              <h3 class="font-label text-label-sm text-slate-muted" data-design-text-token="label-sm">Oxy SpO2</h3>
+              <span class="icon-orb-3d icon-orb-teal fa-orb-sm" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <defs>
+                    <radialGradient id="drop-3d-grad" cx="35%" cy="30%" r="72%">
+                      <stop offset="0%" stop-color="#5EEAD4"/>
+                      <stop offset="52%" stop-color="#0D9488"/>
+                      <stop offset="100%" stop-color="#115E59"/>
+                    </radialGradient>
+                  </defs>
+                  <path d="M12 3.2C12 3.2 5.8 10.1 5.8 14.5C5.8 18 8.6 20.8 12 20.8C15.4 20.8 18.2 18 18.2 14.5C18.2 10.1 12 3.2 12 3.2Z" fill="url(#drop-3d-grad)"/>
+                  <ellipse cx="9.6" cy="13.5" rx="1.3" ry="2.4" transform="rotate(-15 9.6 13.5)" fill="#FFFFFF" fill-opacity="0.48"/>
+                </svg>
+              </span>
             </header>
             <div class="flex flex-col gap-gutter-xs">
               <div class="flex items-baseline gap-gutter-xs">
-                <span class="font-mono text-mono-metric text-light-on-surface tabular-nums" data-design-text-token="mono-metric">99</span>
-                <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">%</span>
+                <span data-ui="spo2-val" class="font-mono text-mono-metric text-slate-main tabular-nums" data-design-text-token="mono-metric">99</span>
+                <span class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">%</span>
               </div>
-              <span class="font-label text-label-sm text-light-secondary" data-design-text-token="label-sm">Tốt (95–100%)</span>
+              <span data-ui="spo2-status" class="font-label text-label-sm text-teal-accent" data-design-text-token="label-sm">Tốt (95–100%)</span>
             </div>
           </article>
         </div>
 
         <!-- Motion & Fall AI Breakdown Card -->
-        <!-- COMPONENT: card-sensor-breakdown -->
-        <article data-component-id="card-sensor-breakdown" data-component-type="card" data-component-variant="outlined" class="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+        <article class="w-full card-3d p-gutter-lg flex flex-col gap-gutter-lg">
           <!-- Impact Force SMV -->
           <div class="flex flex-col gap-gutter-sm">
             <div class="flex items-center justify-between gap-gutter-sm">
               <div class="flex items-center gap-gutter-sm">
-                <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant" aria-hidden="true">sensors</span>
-                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Lực đập SMV</span>
+                <span class="icon-orb-3d icon-orb-slate fa-orb-sm" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <defs>
+                      <linearGradient id="smv-wave-grad" x1="3" y1="6" x2="21" y2="18" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#5EEAD4"/>
+                        <stop offset="100%" stop-color="#38BDF8"/>
+                      </linearGradient>
+                    </defs>
+                    <circle cx="12" cy="12" r="2.6" fill="#FFFFFF"/>
+                    <path d="M7.5 16.5C5.1 14 5.1 10 7.5 7.5M16.5 7.5C18.9 10 18.9 14 16.5 16.5" stroke="url(#smv-wave-grad)" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M4.6 19.2C0.9 15.2 0.9 8.8 4.6 4.8M19.4 4.8C23.1 8.8 23.1 15.2 19.4 19.2" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="font-label text-label-lg text-slate-main" data-design-text-token="label-lg">Lực đập SMV</span>
               </div>
               <div class="flex items-baseline gap-gutter-xs">
-                <span class="font-mono text-title-md text-light-on-surface tabular-nums" data-design-text-token="title-md">11.9</span>
-                <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">m/s² · Ngưỡng 16.0</span>
+                <span data-ui="smv-val" class="font-mono text-title-md text-slate-main tabular-nums" data-design-text-token="title-md">11.9</span>
+                <span data-ui="smv-sub" class="font-label text-label-sm text-slate-subtle" data-design-text-token="label-sm">m/s² · Ngưỡng 16.0</span>
               </div>
             </div>
-            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden" role="progressbar" aria-valuenow="74" aria-valuemin="0" aria-valuemax="100" aria-label="Mức lực đập SMV so với ngưỡng">
-              <div class="h-full w-[74%] rounded-full bg-light-primary"></div>
+            <div class="track-3d" role="progressbar" aria-valuenow="74" aria-valuemin="0" aria-valuemax="100" aria-label="Mức lực đập SMV so với ngưỡng">
+              <div data-ui="smv-bar" class="fill-3d fill-3d-slate w-[74%]"></div>
             </div>
           </div>
 
           <!-- AI Fall Score -->
-          <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+          <div class="flex flex-col gap-gutter-sm pt-gutter-md fa-border-t">
             <div class="flex items-center justify-between gap-gutter-sm">
               <div class="flex items-center gap-gutter-sm">
-                <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant" aria-hidden="true">psychology</span>
-                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">AI Báo Ngã</span>
+                <span class="icon-orb-3d icon-orb-teal fa-orb-sm" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <defs>
+                      <linearGradient id="ai-chip-grad" x1="6" y1="6" x2="18" y2="18" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#14B8A6"/>
+                        <stop offset="100%" stop-color="#0F766E"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="6" y="6" width="12" height="12" rx="3.2" fill="url(#ai-chip-grad)"/>
+                    <rect x="9" y="9" width="6" height="6" rx="1.4" fill="#CCFBF1"/>
+                    <path d="M9.5 3V5.5M14.5 3V5.5M9.5 18.5V21M14.5 18.5V21M3 9.5H5.5M3 14.5H5.5M18.5 9.5H21M18.5 14.5H21" stroke="#0D9488" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="font-label text-label-lg text-slate-main" data-design-text-token="label-lg">AI Báo Ngã</span>
               </div>
               <div class="flex items-baseline gap-gutter-xs">
-                <span class="font-mono text-title-md text-light-on-surface tabular-nums" data-design-text-token="title-md">4.6%</span>
-                <span class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">· ADL: 95.4%</span>
+                <span data-ui="ai-val" class="font-mono text-title-md text-slate-main tabular-nums" data-design-text-token="title-md">4.6%</span>
+                <span data-ui="ai-sub" class="font-label text-label-sm text-slate-subtle tabular-nums" data-design-text-token="label-sm">· ADL: 95.4%</span>
               </div>
             </div>
-            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden" role="progressbar" aria-valuenow="5" aria-valuemin="0" aria-valuemax="100" aria-label="Xác suất ngã AI">
-              <div class="h-full w-[6%] rounded-full bg-light-secondary"></div>
+            <div class="track-3d" role="progressbar" aria-valuenow="5" aria-valuemin="0" aria-valuemax="100" aria-label="Xác suất ngã AI">
+              <div data-ui="ai-bar" class="fill-3d w-[6%]"></div>
             </div>
           </div>
         </article>
@@ -304,31 +365,41 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     </main>
 
     <!-- Bottom Navigation Bar -->
-    <nav aria-label="Điều hướng chính" class="fixed bottom-0 left-0 right-0 z-20 bg-light-surface-container-lowest border-t border-light-outline-variant px-gutter-lg py-gutter-sm">
+    <nav aria-label="Điều hướng chính" class="fixed bottom-0 left-0 right-0 z-20 nav-dock-3d px-gutter-lg py-gutter-sm">
       <div class="grid grid-cols-3 gap-gutter-sm items-center">
-        <a href="#home" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs rounded-md text-light-primary">
-          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        <a href="#home" aria-current="page" class="nav-item-3d flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="nav-home-active" x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#14B8A6"/>
+                <stop offset="100%" stop-color="#0F766E"/>
+              </linearGradient>
+            </defs>
+            <path d="M4 10.6L12 3.8L20 10.6V19.2C20 20.1 19.3 20.8 18.4 20.8H14.5V15.2C14.5 14.3 13.8 13.6 12.9 13.6H11.1C10.2 13.6 9.5 14.3 9.5 15.2V20.8H5.6C4.7 20.8 4 20.1 4 19.2V10.6Z" fill="url(#nav-home-active)"/>
+            <path d="M12 3.8L4 10.6H6.2L12 5.6L17.8 10.6H20L12 3.8Z" fill="#FFFFFF" fill-opacity="0.35"/>
+          </svg>
           <span class="font-label text-label-sm" data-design-text-token="label-sm">Trang chủ</span>
         </a>
 
-        <a href="#history" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs rounded-md text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change">
-          <div class="relative inline-flex items-center">
-            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">history</span>
-            <!-- COMPONENT: badge-numeric -->
-            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" aria-label="0 sự kiện mới" class="ml-gutter-xs inline-flex items-center justify-center min-w-5 h-5 rounded-full bg-light-surface-container-highest text-light-on-surface px-gutter-xs tabular-nums">
-              <span class="font-label text-label-sm" data-design-text-token="label-sm">0</span>
-            </span>
-          </div>
+        <a href="#history" class="nav-item-3d flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-slate-muted">
+          <span class="relative inline-flex items-center" aria-label="0 sự kiện mới">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="#E2E8F0" stroke="#64748B" stroke-width="1.7"/>
+              <path d="M12 7.5V12.2L15.2 14" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span data-ui="nav-history-badge" data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="ml-gutter-xs inline-flex items-center justify-center min-w-5 h-5 rounded-full pill-3d pill-3d-neutral px-gutter-xs tabular-nums font-label text-label-sm">0</span>
+          </span>
           <span class="font-label text-label-sm" data-design-text-token="label-sm">Lịch sử</span>
         </a>
 
-        <a href="#settings" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs rounded-md text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change">
-          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">settings</span>
+        <a href="#settings" class="nav-item-3d flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-slate-muted">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 8.8A3.2 3.2 0 1 0 12 15.2A3.2 3.2 0 1 0 12 8.8Z" fill="#CBD5E1" stroke="#475569" stroke-width="1.7"/>
+            <path d="M19.4 13.5L21 12L19.4 10.5L19.7 8.3L17.6 7.5L16.7 5.5L14.5 5.9L12.8 4.4L11.2 5.9L9 5.5L8.1 7.5L6 8.3L6.3 10.5L4.7 12L6.3 13.5L6 15.7L8.1 16.5L9 18.5L11.2 18.1L12.8 19.6L14.5 18.1L16.7 18.5L17.6 16.5L19.7 15.7L19.4 13.5Z" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
           <span class="font-label text-label-sm" data-design-text-token="label-sm">Cài đặt</span>
         </a>
       </div>
     </nav>
   </div>
-
-
 </body></html>
