@@ -52,11 +52,16 @@ internal fun AssetManager.stitchPage(tab: String): String {
 }
 
 private fun chooseSource(context: Context, model: MainScreenViewModel) {
-  val choices = arrayOf("ESP32-C3 · USB OTG", "Giả lập · An toàn", "Giả lập · Vận động mạnh",
+  val choices = arrayOf("ESP32-C3 · MQTT (broker.emqx.io)", "ESP32-C3 · USB OTG",
+    "Giả lập · An toàn", "Giả lập · Vận động mạnh",
     "Giả lập · Té ngã", "Giả lập · Nhịp tim", "Giả lập · Ngẫu nhiên")
   val modes = listOf("safe", "false_alarm", "real_fall", "cardio", "random")
   AlertDialog.Builder(context).setTitle("Nguồn dữ liệu").setItems(choices) { _, index ->
-    if (index == 0) model.action("usb", "") else model.action("demo", modes[index - 1])
+    when (index) {
+      0 -> model.action("mqtt", "")
+      1 -> model.action("usb", "")
+      else -> model.action("demo", modes[index - 2])
+    }
   }.show()
 }
 
@@ -67,8 +72,10 @@ fun MainScreen(model: MainScreenViewModel = viewModel()) {
   var tab by rememberSaveable { mutableStateOf("home") }
   var loaded by remember { mutableStateOf(false) }
   BackHandler(enabled = tab != "home") { tab = "home" }
-  LaunchedEffect(state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL)) {
-    if (state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL)) tab = "home"
+  LaunchedEffect(state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL) ||
+    state.scenarioMode == ScenarioMode.ELDERLY_MUTED_FALL) {
+    if (state.liveAlert || (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL) ||
+      state.scenarioMode == ScenarioMode.ELDERLY_MUTED_FALL) tab = "home"
   }
   LaunchedEffect(state.toastMessage) {
     state.toastMessage?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }

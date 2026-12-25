@@ -5,7 +5,11 @@ import android.media.ToneGenerator
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
+import com.iot.fallalert.data.FallAlertNotifier
+import com.iot.fallalert.data.MqttBridgeClient
+import com.iot.fallalert.data.MqttEvent
 import com.iot.fallalert.data.WristUsb
+import org.json.JSONObject
 import androidx.lifecycle.viewModelScope
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,37 +91,274 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     )
 
   private val usb = WristUsb(application, viewModelScope)
+  private val mqttClient = MqttBridgeClient(viewModelScope)
+  private val notifier = FallAlertNotifier(application)
   private val prefs = application.getSharedPreferences("wrist", Context.MODE_PRIVATE)
   private var liveHistory = emptyList<FallIncidentEvent>()
   private var previousMode: ScenarioMode? = null
+  private var useMqtt: Boolean = true
 
   init {
     _uiState.update {
       it.copy(
-        connected = false, scenarioMode = ScenarioMode.SAFE, historyEvents = emptyList(),
+        connected = false, waiting = true, scenarioMode = ScenarioMode.SAFE, historyEvents = emptyList(),
         isBuzzerAlerting = false, emergencyContactName = prefs.getString("name", "") ?: "",
         emergencyPhone = prefs.getString("phone", "") ?: "",
         selectedCountdownOption = prefs.getInt("delay", 5), heartAlerts = prefs.getBoolean("heart", true)
       )
     }
     startClock()
+    observeMqtt()
+    mqttClient.start()
   }
 
   override fun onCleared() {
     usb.close()
+    mqttClient.stop()
     super.onCleared()
+  }
+
+  private fun observeMqtt() {
+    viewModelScope.launch {
+      mqttClient.events.collect { event ->
+        if (!useMqtt || _uiState.value.demo) return@collect
+        when (event) {
+          is MqttEvent.ConnectionState -> {
+            _uiState.update {
+              it.copy(
+                mqttConnected = event.connected,
+                connected = event.connected || it.esp32Online,
+                waiting = !event.connected && useMqtt
+              )
+            }
+          }
+          is MqttEvent.Message -> {
+            event.json?.let { handleMqttJson(event.topic, it) }
+          }
+        }
+      }
+    }
+  }
+
+  private fun handleMqttJson(topic: String, json: JSONObject) {
+    val status = json.optString("status", "").uppercase(Locale.US)
+    val hr = json.optInt("heart_rate_bpm", _uiState.value.heartRateBpm)
+    val spo2 = json.optInt("spo2_pct", _uiState.value.spo2Pct)
+    val smv = json.optDouble("max_smv_ms2", _uiState.value.smvMs2.toDouble()).toFloat().round1()
+    val ai = json.optDouble("fall_score_pct", _uiState.value.aiFallPercent.toDouble()).toFloat().round1()
+    val worn = json.optBoolean("worn", _uiState.value.worn)
+    val buzzerActive = json.optBoolean("buzzer_active", false)
+    val elderlyMuted = json.optBoolean("elderly_muted", false)
+    val now = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+
+    val newSmvHistory = (_uiState.value.smvHistory.drop(1) + smv)
+    val newPpgHistory = (_uiState.value.ppgHistory.drop(1) + hr.coerceIn(0, 200).toFloat())
+
+    when (status) {
+      "FALL_CONFIRMED" -> {
+        val event = FallIncidentEvent(
+          id = System.currentTimeMillis(),
+          category = IncidentCategory.SOS_SENT,
+          emoji = "🚨",
+          title = "Xác nhận té ngã từ ESP32-C3 (MQTT)",
+          tagBadge = "KHẨN CẤP",
+          timeAndLocation = "Hôm nay, $now • ESP32-C3 MQTT",
+          rightStatusBadge = "FALL_CONFIRMED",
+          smvText = "$smv m/s²",
+          aiText = "$ai%",
+          hrText = if (hr > 0) "$hr BPM" else "—",
+          spo2Text = if (spo2 > 0) "$spo2%" else "—",
+          actionSummary = "ESP32-C3 xác nhận té ngã sau 30s không hủy. Còi C3 đang hú ($smv m/s², AI $ai%)."
+        )
+        liveHistory = (listOf(event) + liveHistory).take(200)
+        _uiState.update {
+          it.copy(
+            connected = true,
+            mqttConnected = true,
+            esp32Online = true,
+            waiting = false,
+            demo = false,
+            liveAlert = true,
+            elderlyMuted = false,
+            worn = worn,
+            updated = now,
+            scenarioMode = ScenarioMode.REAL_FALL,
+            heroBadge = "🚨 XÁC NHẬN TÉ NGÃ KHẨN CẤP (ESP32-C3)",
+            heroTitle = "CẢNH BÁO TAI NẠN TÉ NGÃ KHẨN CẤP!",
+            heroSubtitle = "Va đập SMV $smv m/s² • AI TinyML $ai% • Còi Buzzer ESP32-C3 đang hú!",
+            heartRateBpm = hr,
+            spo2Pct = spo2,
+            smvMs2 = smv,
+            aiFallPercent = ai,
+            smvHistory = newSmvHistory,
+            ppgHistory = newPpgHistory,
+            layer1Passed = ai >= it.aiThreshold,
+            layer2Passed = smv > it.smvThreshold,
+            buzzerHardwareState = "🔊 CÒI C3: ĐANG HÚ BÁO ĐỘNG",
+            isBuzzerAlerting = buzzerActive || it.buzzerEnabled,
+            countdownSeconds = 0,
+            historyEvents = liveHistory
+          )
+        }
+        playBeep(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 450)
+        showToast("🚨 ESP32-C3 XÁC NHẬN TÉ NGÃ! SMV $smv m/s², AI $ai%")
+        notifier.notifyFallAlert(
+          "🚨 CẢNH BÁO TÉ NGÃ KHẨN CẤP!",
+          "ESP32-C3 xác nhận té ngã (SMV $smv m/s², AI $ai%, HR $hr BPM, SpO2 $spo2%)."
+        )
+      }
+
+      "ELDERLY_MUTED_AFTER_FALL" -> {
+        val event = FallIncidentEvent(
+          id = System.currentTimeMillis(),
+          category = IncidentCategory.CANCELLED,
+          emoji = "⚠️",
+          title = "Người đeo đã tự bấm ngắt còi C3 — Vẫn xác nhận té ngã!",
+          tagBadge = "TỰ TẮT CÒI",
+          timeAndLocation = "Hôm nay, $now • ESP32-C3 GPIO 4",
+          rightStatusBadge = "ĐÃ TẮT CÒI C3",
+          smvText = "$smv m/s²",
+          aiText = "$ai%",
+          hrText = if (hr > 0) "$hr BPM" else "—",
+          spo2Text = if (spo2 > 0) "$spo2%" else "—",
+          actionSummary = "Người đeo bấm nút GPIO 4 tắt còi trên vòng tay, nhưng hệ thống vẫn giữ trạng thái cảnh báo té ngã."
+        )
+        liveHistory = (listOf(event) + liveHistory).take(200)
+        _uiState.update {
+          it.copy(
+            connected = true,
+            mqttConnected = true,
+            esp32Online = true,
+            waiting = false,
+            demo = false,
+            liveAlert = true,
+            elderlyMuted = true,
+            worn = worn,
+            updated = now,
+            scenarioMode = ScenarioMode.ELDERLY_MUTED_FALL,
+            heroBadge = "⚠️ NGƯỜI GIÀ ĐÃ TỰ BẤM NGẮT CÒI — VẪN XÁC NHẬN TÉ NGÃ!",
+            heroTitle = "⚠️ NGƯỜI GIÀ ĐÃ TỰ BẤM NGẮT CÒI — VẪN XÁC NHẬN TÉ NGÃ!",
+            heroSubtitle = "⚠️ NGƯỜI GIÀ ĐÃ TỰ BẤM NGẮT CÒI — VẪN XÁC NHẬN TÉ NGÃ! (SMV $smv m/s², AI $ai%)",
+            heartRateBpm = hr,
+            spo2Pct = spo2,
+            smvMs2 = smv,
+            aiFallPercent = ai,
+            smvHistory = newSmvHistory,
+            ppgHistory = newPpgHistory,
+            buzzerHardwareState = "🔕 Người đeo đã tự tắt còi C3",
+            isBuzzerAlerting = false,
+            countdownSeconds = 0,
+            historyEvents = liveHistory
+          )
+        }
+        playBeep(ToneGenerator.TONE_PROP_BEEP2, 350)
+        showToast("⚠️ Người đeo đã tự tắt còi C3 — Vẫn xác nhận té ngã!")
+        notifier.notifyFallAlert(
+          "⚠️ NGƯỜI GIÀ ĐÃ TỰ BẤM NGẮT CÒI — VẪN XÁC NHẬN TÉ NGÃ!",
+          "Người đeo đã bấm nút tắt còi trên ESP32-C3. Vui lòng kiểm tra tình trạng ngay!"
+        )
+      }
+
+      "SAFE", "VITAL_WARNING" -> {
+        val cur = _uiState.value
+        if (cur.liveAlert) {
+          // Keep active unacknowledged fall alert intact, only refresh sensor & online telemetry
+          _uiState.update {
+            it.copy(
+              connected = true,
+              mqttConnected = true,
+              esp32Online = true,
+              waiting = false,
+              worn = worn,
+              updated = now,
+              heartRateBpm = hr,
+              spo2Pct = spo2,
+              smvMs2 = smv,
+              aiFallPercent = ai,
+              smvHistory = newSmvHistory,
+              ppgHistory = newPpgHistory
+            )
+          }
+          return
+        }
+
+        val isVitalWarning = status == "VITAL_WARNING" && cur.heartAlerts
+        val nextMode = if (isVitalWarning) ScenarioMode.CARDIO else ScenarioMode.SAFE
+        val subtitle = if (isVitalWarning) {
+          "Cảnh báo sinh hiệu MAX30102: Nhịp tim $hr BPM, SpO2 $spo2%. Cần theo dõi."
+        } else {
+          "ESP32-C3 trực tuyến qua MQTT. Không có dấu hiệu té ngã."
+        }
+        val transitionedToCardio = isVitalWarning && previousMode != ScenarioMode.CARDIO
+        previousMode = nextMode
+        if (transitionedToCardio) {
+          val cardioEvent = FallIncidentEvent(
+            id = System.currentTimeMillis(),
+            category = IncidentCategory.CARDIO,
+            emoji = "❤️",
+            title = "Cảnh báo sinh hiệu ($hr BPM · SpO2 $spo2%)",
+            tagBadge = "SINH HIỆU",
+            timeAndLocation = "Hôm nay, $now • ESP32-C3 MQTT",
+            rightStatusBadge = "$hr BPM",
+            smvText = "$smv m/s²",
+            aiText = "$ai%",
+            hrText = if (hr > 0) "$hr BPM" else "—",
+            spo2Text = if (spo2 > 0) "$spo2%" else "—",
+            actionSummary = "ESP32-C3 phát hiện bất thường nhịp tim/SpO2 qua MQTT."
+          )
+          liveHistory = (listOf(cardioEvent) + liveHistory).take(200)
+          playBeep(ToneGenerator.TONE_PROP_BEEP2, 250)
+        }
+        _uiState.update {
+          it.copy(
+            connected = true,
+            mqttConnected = true,
+            esp32Online = true,
+            waiting = false,
+            demo = false,
+            elderlyMuted = elderlyMuted,
+            worn = worn,
+            updated = now,
+            scenarioMode = nextMode,
+            heroSubtitle = subtitle,
+            heartRateBpm = hr,
+            spo2Pct = spo2,
+            smvMs2 = smv,
+            aiFallPercent = ai,
+            smvHistory = newSmvHistory,
+            ppgHistory = newPpgHistory,
+            layer1Passed = ai >= it.aiThreshold,
+            layer2Passed = smv > it.smvThreshold,
+            buzzerHardwareState = if (buzzerActive) "🔊 CÒI C3: ĐANG HÚ" else "🔕 Buzzer C3: TẮT",
+            isBuzzerAlerting = buzzerActive,
+            historyEvents = liveHistory
+          )
+        }
+      }
+    }
   }
 
   private fun disconnect() {
     usb.close()
+    mqttClient.stop()
+    useMqtt = false
     countdownJob?.cancel()
     pendingFall = null
     previousMode = null
     toastJob?.cancel()
     _uiState.update {
-      it.copy(connected = false, demo = false, liveAlert = false, waiting = false, scenarioMode = ScenarioMode.SAFE,
+      it.copy(connected = false, mqttConnected = false, esp32Online = false, elderlyMuted = false,
+        demo = false, liveAlert = false, waiting = false, scenarioMode = ScenarioMode.SAFE,
         historyEvents = liveHistory, isBuzzerAlerting = false, toastMessage = null, worn = false)
     }
+  }
+
+  private fun connectMqtt() {
+    disconnect()
+    useMqtt = true
+    _uiState.update { it.copy(waiting = true) }
+    mqttClient.start()
+    showToast("Đang kết nối MQTT broker.emqx.io...")
   }
 
   private fun connect() {
@@ -146,6 +387,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
     val title = when (mode) {
       ScenarioMode.REAL_FALL -> "Thiết bị phát hiện té ngã."
+      ScenarioMode.ELDERLY_MUTED_FALL -> "⚠️ NGƯỜI GIÀ ĐÃ TỰ BẤM NGẮT CÒI — VẪN XÁC NHẬN TÉ NGÃ!"
       ScenarioMode.CARDIO -> "Nhịp tim ngoài ngưỡng cài đặt."
       ScenarioMode.FALSE_ALARM -> "Vận động mạnh, chưa đạt cả hai ngưỡng."
       ScenarioMode.SAFE -> "Chưa phát hiện té ngã."
@@ -196,6 +438,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     val state = _uiState.value
     when (command) {
       "usb" -> connect()
+      "mqtt" -> connectMqtt()
       "disconnect" -> disconnect()
       "demo" -> {
         if (value !in listOf("safe", "false_alarm", "real_fall", "cardio", "random")) return
@@ -205,10 +448,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
         simulateScenario(value)
       }
-      "cancel" -> if (state.demo) cancelFallAlarm() else {
-        countdownJob?.cancel()
-        _uiState.update { it.copy(liveAlert = false) }
-      }
+      "cancel" -> cancelFallAlarm()
       "sos" -> if (state.demo && state.scenarioMode == ScenarioMode.REAL_FALL) callEmergencySos()
       "delay" -> value.toIntOrNull()?.takeIf { it in 5..30 }?.let {
         prefs.edit().putInt("delay", it).apply()
@@ -226,7 +466,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         setContact(name, phone)
       }
       "ai", "smv", "buzzer", "test" -> {
-        if (!state.connected) return showToast("Hãy kết nối USB hoặc chọn giả lập.")
+        if (!state.connected && !useMqtt) return showToast("Hãy kết nối MQTT, USB hoặc chọn giả lập.")
         val number = value.toIntOrNull() ?: 0
         val request = when (command) {
           "ai" -> if (number in 50..100) "FG AI $number" else return showToast("AI: 50–100%")
@@ -234,13 +474,39 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
           "buzzer" -> if (state.buzzerEnabled) "FG BUZZER 0" else "FG BUZZER 1"
           else -> "FG TEST"
         }
-        if (!state.demo) {
+        if (state.demo) {
+          when (command) {
+            "ai" -> setAiThreshold(number)
+            "smv" -> updateSmvThreshold(number / 10f)
+            "buzzer" -> setBuzzer(!state.buzzerEnabled)
+            else -> triggerHardwareBuzzerTest()
+          }
+        } else if (useMqtt) {
+          when (command) {
+            "ai" -> {
+              setAiThreshold(number)
+              saveHardwareConfiguration()
+            }
+            "smv" -> {
+              updateSmvThreshold(number / 10f)
+              saveHardwareConfiguration()
+            }
+            "buzzer" -> {
+              val nextBuzzer = !state.buzzerEnabled
+              setBuzzer(nextBuzzer)
+              viewModelScope.launch {
+                val payload = JSONObject().apply {
+                  put("cmd", "SET_CONFIG")
+                  put("buzzer_enabled", nextBuzzer)
+                  put("smv_threshold", state.smvThreshold.toDouble())
+                }.toString()
+                mqttClient.publishCommand(payload)
+              }
+            }
+            else -> triggerHardwareBuzzerTest()
+          }
+        } else {
           if (usb.send(request)) showToast("Đang chờ ESP32-C3 cập nhật…") else showToast("Không gửi được lệnh.")
-        } else when (command) {
-          "ai" -> setAiThreshold(number)
-          "smv" -> updateSmvThreshold(number / 10f)
-          "buzzer" -> setBuzzer(!state.buzzerEnabled)
-          else -> triggerHardwareBuzzerTest()
         }
       }
     }
@@ -317,7 +583,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         "false_alarm" -> ScenarioMode.FALSE_ALARM
         "real_fall" -> ScenarioMode.REAL_FALL
         "cardio" -> ScenarioMode.CARDIO
-        else -> ScenarioMode.entries.random()
+        else -> listOf(ScenarioMode.SAFE, ScenarioMode.FALSE_ALARM, ScenarioMode.REAL_FALL, ScenarioMode.CARDIO).random()
       }
 
     countdownJob?.cancel()
@@ -475,7 +741,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         showToast("🚨 BÁO ĐỘNG: ${preset.badge}!")
       }
 
-      ScenarioMode.CARDIO -> {
+      ScenarioMode.CARDIO, ScenarioMode.ELDERLY_MUTED_FALL -> {
         val hr = Random.nextInt(132, 146)
         val spo2 = Random.nextInt(88, 92)
         val smv = (9.7f + Random.nextFloat() * 0.5f).round1()
@@ -538,11 +804,30 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun cancelFallAlarm() {
+    countdownJob?.cancel()
+    if (!_uiState.value.demo) {
+      if (useMqtt) {
+        viewModelScope.launch {
+          val ok = mqttClient.publishCommand(JSONObject().apply { put("cmd", "MUTE_BUZZER") }.toString())
+          showToast(if (ok) "Đã gửi lệnh tắt còi MUTE_BUZZER tới ESP32-C3." else "Đã đóng cảnh báo trên App.")
+        }
+      }
+      _uiState.update {
+        it.copy(
+          liveAlert = false,
+          elderlyMuted = false,
+          isBuzzerAlerting = false,
+          scenarioMode = ScenarioMode.SAFE,
+          buzzerHardwareState = "🔕 Buzzer C3: TẮT",
+          heroSubtitle = "Đã xác nhận xử lý cảnh báo."
+        )
+      }
+      return
+    }
     if (pendingFall == null) {
       simulateScenario("safe")
       return
     }
-    countdownJob?.cancel()
     val elapsed = _uiState.value.totalCountdownSeconds - _uiState.value.countdownSeconds
     val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
     val cur = _uiState.value
@@ -590,7 +875,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch {
       _uiState.update { it.copy(isTestingBuzzer = true) }
       playBeep(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 400)
-      showToast("Đang thử âm báo trên điện thoại.")
+      if (useMqtt && !_uiState.value.demo) {
+        val ok = mqttClient.publishCommand(JSONObject().apply { put("cmd", "TEST_BUZZER") }.toString())
+        showToast(if (ok) "Đã gửi lệnh TEST_BUZZER tới ESP32-C3." else "Không gửi được TEST_BUZZER qua MQTT.")
+      } else {
+        showToast("Đang thử âm báo trên điện thoại.")
+      }
       delay(1500L)
       _uiState.update { it.copy(isTestingBuzzer = false) }
     }
@@ -600,10 +890,18 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     if (_uiState.value.isSyncingConfig) return
     viewModelScope.launch {
       _uiState.update { it.copy(isSyncingConfig = true, configSyncedSuccess = false) }
+      if (useMqtt && !_uiState.value.demo) {
+        val payload = JSONObject().apply {
+          put("cmd", "SET_CONFIG")
+          put("smv_threshold", _uiState.value.smvThreshold.toDouble())
+          put("ai_threshold", _uiState.value.aiThreshold)
+        }.toString()
+        mqttClient.publishCommand(payload)
+      }
       delay(1100L)
       _uiState.update { it.copy(isSyncingConfig = false, configSyncedSuccess = true) }
       playBeep(ToneGenerator.TONE_PROP_ACK, 200)
-      showToast("💾 Cấu hình MPU6050 & Ngưỡng ${_uiState.value.smvThreshold} m/s² đã nạp vào Flash ESP32-C3!")
+      showToast("💾 Cấu hình MPU6050 & Ngưỡng ${_uiState.value.smvThreshold} m/s² đã nạp vào ESP32-C3!")
       delay(2000L)
       _uiState.update { it.copy(configSyncedSuccess = false) }
     }

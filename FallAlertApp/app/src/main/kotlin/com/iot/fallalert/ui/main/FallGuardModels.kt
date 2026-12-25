@@ -27,6 +27,7 @@ enum class ScenarioMode {
   SAFE,
   FALSE_ALARM,
   REAL_FALL,
+  ELDERLY_MUTED_FALL,
   CARDIO
 }
 
@@ -115,10 +116,13 @@ data class FallGuardUiState(
   val worn: Boolean = false,
   val updated: String = "",
   val connected: Boolean = false,
+  val mqttConnected: Boolean = false,
+  val esp32Online: Boolean = false,
+  val elderlyMuted: Boolean = false,
   val buzzerEnabled: Boolean = true,
   val heartAlerts: Boolean = true,
   val aiThreshold: Int = 75,
-  val smvThreshold: Float = 16.0f,
+  val smvThreshold: Float = 24.5f,
   val selectedCountdownOption: Int = 5,
   val isDualLayerEnabled: Boolean = true,
   val emergencyContactName: String = "Anh Hùng (Con trai)",

@@ -17,6 +17,10 @@ internal fun FallGuardUiState.pageData(tab: String): String {
   return JSONObject().apply {
     put("tab", tab)
     put("connected", connected)
+    put("mqttConnected", mqttConnected)
+    put("esp32Online", esp32Online)
+    put("elderlyMuted", elderlyMuted)
+    put("buzzerState", buzzerHardwareState)
     put("demo", demo)
     put("waiting", waiting)
     put("worn", worn)
